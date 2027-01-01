@@ -13,7 +13,11 @@
         "class": "B3",
         "title": "Web input is run as code or as a template",
         "why": "Someone could run their own code on the server.",
-        "fix": "Never run input as code. Pass it to a fixed template as data."
+        "fix": "Never run input as code. Pass it to a fixed template as data.",
+        "needs": [
+          "\\b(req|request|ctx|context|params)\\b",
+          "\\b(eval|Function|vm|ejs|pug|nunjucks|[hH]andlebars)\\b|_\\.template"
+        ]
       },
       "pattern-sources": [
         {

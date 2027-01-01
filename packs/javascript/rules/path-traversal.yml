@@ -13,7 +13,11 @@
         "class": "B6",
         "title": "Web input chooses a file path",
         "why": "Someone could read or change files outside the intended folder.",
-        "fix": "Keep only the file name, or check that the final path stays inside one folder."
+        "fix": "Keep only the file name, or check that the final path stays inside one folder.",
+        "needs": [
+          "\\b(req|request|ctx|context|params)\\b",
+          "\\b(read|write|append|copy)File|\\b(unlink|rm|rmdir|readdir|open|rename|mkdir|stat|truncate)(Sync)?\\b|createReadStream|createWriteStream|sendFile|download|require"
+        ]
       },
       "pattern-sources": [
         {

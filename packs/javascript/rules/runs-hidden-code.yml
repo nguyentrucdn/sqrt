@@ -12,7 +12,11 @@
         "class": "L5",
         "title": "Decodes hidden text and runs it as code",
         "why": "Code is usually disguised to stop people and scanners from reading it.",
-        "fix": "Do not run it until you have decoded and read the hidden text."
+        "fix": "Do not run it until you have decoded and read the hidden text.",
+        "needs": [
+          "atob|base64|[\\\"'`]hex|inflateSync|gunzipSync|brotliDecompressSync|fromCharCode",
+          "\\b(eval|Function|runIn\\w*Context|Script|_compile|exec|execSync)\\b"
+        ]
       },
       "mode": "taint",
       "pattern-sources": [

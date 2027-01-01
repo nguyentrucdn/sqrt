@@ -11,7 +11,10 @@
         "class": "L4",
         "title": "Changes files that run by themselves later",
         "why": "Code placed there runs again after a restart, or in your other projects.",
-        "fix": "Check what it writes, and that you asked for it."
+        "fix": "Check what it writes, and that you asked for it.",
+        "needs": [
+          "\\.(bashrc|zshrc|zprofile|bash_profile|profile)\\b|LaunchAgents|LaunchDaemons|/etc/(cron|rc\\.local|profile)|systemd/(user|system)|CurrentVersion|\\.claude/|\\.cursor/|\\.vscode/|\\.git/hooks|\\.github/workflows"
+        ]
       },
       "mode": "taint",
       "pattern-sources": [

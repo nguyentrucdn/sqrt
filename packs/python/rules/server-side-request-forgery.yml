@@ -12,7 +12,11 @@
         "class": "B7",
         "title": "Web input chooses an address the server contacts",
         "why": "Someone could reach internal services through your server.",
-        "fix": "Allow only known hosts, and never let input set the host."
+        "fix": "Allow only known hosts, and never let input set the host.",
+        "needs": [
+          "\\b(request|req)\\b|@[\\w.]+\\.(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(requests|httpx|urllib|urlopen)\\b"
+        ]
       },
       "pattern-sources": [
         {

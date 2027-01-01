@@ -13,7 +13,11 @@
         "class": "B1",
         "title": "Web input is built into a database query",
         "why": "Someone could read or change data by sending crafted input.",
-        "fix": "Pass the input as a query parameter instead of joining it into the text."
+        "fix": "Pass the input as a query parameter instead of joining it into the text.",
+        "needs": [
+          "\\b(req|request|ctx|context|params)\\b",
+          "\\b(query|execute)\\b|[rR]aw"
+        ]
       },
       "pattern-sources": [
         {

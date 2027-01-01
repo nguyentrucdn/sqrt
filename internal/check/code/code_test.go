@@ -113,8 +113,8 @@ func TestFinding(t *testing.T) {
 			t.Errorf("missing %s", flag)
 		}
 	}
-	if len(f.packs) < 12 {
-		t.Errorf("rule files = %q", f.packs)
+	if len(f.packs) == 0 {
+		t.Error("no rules were given to the engine")
 	}
 }
 
@@ -292,4 +292,64 @@ func TestTimeoutInExampleBeforeUse(t *testing.T) {
 	if out, _ := run(t, model.Vet, folder(t, "demo/a.js"), nil, r); !out.has(model.Failed, true, "demo/a.js") {
 		t.Errorf("%+v", out.coverage)
 	}
+}
+
+// Rules run only on files with the words they need.
+func TestRulesAreNarrowed(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"plain.js": "1", "app/[id].js": "eval(req.query.x)", "b.py": "request.args; eval(x)", "escaped.js": `\u0065val(x)`,
+	} {
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, []byte(body), 0o600)
+	}
+	seen := map[string][]string{}
+	e := runner(func(args []string) {
+		for i, a := range args {
+			if a != "--config" {
+				continue
+			}
+			ms, _ := filepath.Glob(filepath.Join(args[i+1], "*.yml"))
+			for _, m := range ms {
+				var f struct {
+					Rules []struct {
+						ID    string
+						Paths struct{ Include []string }
+					}
+				}
+				b, _ := os.ReadFile(m)
+				if json.Unmarshal(b, &f) != nil || len(f.Rules) == 0 {
+					t.Errorf("bad rule file %s", m)
+				}
+				for _, r := range f.Rules {
+					seen[r.ID] = r.Paths.Include
+				}
+			}
+		}
+	})
+	if err := (Check{Engine: e}).Run(context.Background(), &model.Snapshot{Root: root}, model.Vet, &sink{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := seen["js-code-injection"]; !slices.Equal(got, []string{"**/app/?id?.js", "**/escaped.js"}) {
+		t.Errorf("js-code-injection runs on %q", got)
+	}
+	if got := seen["py-code-injection"]; !slices.Equal(got, []string{"**/b.py"}) {
+		t.Errorf("py-code-injection runs on %q", got)
+	}
+	if _, ok := seen["py-sql-injection"]; ok {
+		t.Error("a rule that no file needs was still used")
+	}
+	for _, all := range []string{labelRule, "sqrt-read-python"} {
+		if inc, ok := seen[all]; !ok || len(inc) != 0 {
+			t.Errorf("%s must run on every file: %q", all, inc)
+		}
+	}
+}
+
+type runner func(args []string)
+
+func (f runner) Run(_ context.Context, _ engine.Pin, _ string, args ...string) (engine.Output, error) {
+	f(args)
+	return engine.Output{Stdout: []byte(`{"paths":{"scanned":["plain.js","app/[id].js","b.py","escaped.js"]}}`)}, nil
 }

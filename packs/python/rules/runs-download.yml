@@ -11,7 +11,11 @@
         "class": "E2",
         "title": "Downloads code and runs it",
         "why": "Whoever controls that address decides what runs on your computer.",
-        "fix": "Ship the code with the app, or check a signature before running it."
+        "fix": "Ship the code with the app, or check a signature before running it.",
+        "needs": [
+          "\\b(requests|httpx|urllib|urlopen)\\b",
+          "\\b(exec|eval|compile|system|popen|subprocess)\\b"
+        ]
       },
       "mode": "taint",
       "pattern-sources": [

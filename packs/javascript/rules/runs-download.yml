@@ -12,7 +12,11 @@
         "class": "E2",
         "title": "Downloads code and runs it",
         "why": "Whoever controls that address decides what runs on your computer.",
-        "fix": "Ship the code with the app, or check a signature before running it."
+        "fix": "Ship the code with the app, or check a signature before running it.",
+        "needs": [
+          "\\b(fetch|axios|got|needle|superagent|ky|undici|https?)\\b",
+          "\\b(eval|Function|runIn\\w*Context|Script|_compile|exec|execSync)\\b"
+        ]
       },
       "mode": "taint",
       "pattern-sources": [

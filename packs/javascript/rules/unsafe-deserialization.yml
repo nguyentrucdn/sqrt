@@ -13,7 +13,11 @@
         "class": "B5",
         "title": "Web input is turned into objects unsafely",
         "why": "Some data formats can run code while they are being read.",
-        "fix": "Use a plain data format such as JSON, or a safe loader."
+        "fix": "Use a plain data format such as JSON, or a safe loader.",
+        "needs": [
+          "\\b(req|request|ctx|context|params)\\b",
+          "[dD]eserialize|unserialize|cryo|yaml"
+        ]
       },
       "pattern-sources": [
         {

@@ -12,7 +12,11 @@
         "class": "B3",
         "title": "Web input is run as code or as a template",
         "why": "Someone could run their own code on the server.",
-        "fix": "Never run input as code. Pass it to a fixed template as data."
+        "fix": "Never run input as code. Pass it to a fixed template as data.",
+        "needs": [
+          "\\b(request|req)\\b|@[\\w.]+\\.(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(eval|exec|compile|render_template_string|Template|from_string)\\b"
+        ]
       },
       "pattern-sources": [
         {

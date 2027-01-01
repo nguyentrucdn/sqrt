@@ -21,7 +21,6 @@ import (
 	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
 	"sqrt/internal/model"
-	"sqrt/packs"
 )
 
 const (
@@ -104,11 +103,16 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		return err
 	}
 	defer os.RemoveAll(work)
-	rules, err := c.rules(work, s.Root)
+	extra, err := c.extra(s.Root)
 	if err != nil {
 		fail(err)
 		return nil
 	}
+	ours, err := narrow(work, s.Root, v.files)
+	if err != nil {
+		return err
+	}
+	rules := append([]string{ours}, extra...)
 	all, err := c.scan(ctx, s.Root, rules, true)
 	if err != nil {
 		fail(err)
@@ -116,7 +120,7 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 
 	if files := unreadable(all, v.files); len(files) > 0 {
-		c.recheck(ctx, s.Root, work, rules, files, &all)
+		c.recheck(ctx, s.Root, work, extra, files, &all)
 	}
 
 	var shown map[string]bool // nil shows everything
@@ -138,6 +142,9 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	for _, r := range all.Results {
 		if id(r) == labelRule {
 			labels = append(labels, path.Clean(r.Path))
+			continue
+		}
+		if id(r) == readRule {
 			continue
 		}
 		k := key(r)
@@ -228,7 +235,10 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 // or "continue label", without a message. This rule finds those files.
 const (
 	labelRule = "sqrt-label-jump"
-	limits    = `{"rules": [{"id": "sqrt-label-jump", "languages": ["javascript", "typescript"], "severity": "INFO", "message": "jump to a label",
+	// This rule finds nothing. With it, the engine opens and lists every Python file.
+	readRule  = "sqrt-read-python"
+	everyFile = `{"rules": [{"id": "sqrt-read-python", "languages": ["python"], "severity": "INFO", "message": "-", "pattern": "sqrt_matches_nothing(...)"},
+		{"id": "sqrt-label-jump", "languages": ["javascript", "typescript"], "severity": "INFO", "message": "jump to a label",
 		"pattern-either": [{"pattern": "break $L;"}, {"pattern": "continue $L;"}]}]}`
 )
 
@@ -299,20 +309,8 @@ func list(root string) (inventory, error) {
 	return v, err
 }
 
-// rules returns the rule folders to use. Packs never come from the target.
-func (c Check) rules(work, root string) ([]string, error) {
-	if err := os.CopyFS(work, packs.Builtin); err != nil {
-		return nil, err
-	}
-	dirs, err := filepath.Glob(filepath.Join(work, "*", "rules"))
-	if err != nil {
-		return nil, err
-	}
-	own := filepath.Join(work, "limits")
-	if err := errors.Join(os.Mkdir(own, 0o700), os.WriteFile(filepath.Join(own, "limits.yml"), []byte(limits), 0o600)); err != nil {
-		return nil, err
-	}
-	dirs = append(dirs, own)
+// extra returns the rule folders the user chose. Packs never come from the target.
+func (c Check) extra(root string) (dirs []string, err error) {
 	for _, p := range c.Packs {
 		real, err := filepath.Abs(p)
 		if err == nil {

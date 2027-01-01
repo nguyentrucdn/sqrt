@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -22,7 +24,7 @@ var (
 // recheck scans copies of files that the engine could not read where they are: programs
 // without a file extension, linked files, unusual folders, and JavaScript with label
 // jumps. It adds what it finds to r, under the original names.
-func (c Check) recheck(ctx context.Context, root, work string, rules, files []string, r *report) {
+func (c Check) recheck(ctx context.Context, root, work string, extra, files []string, r *report) {
 	dir := filepath.Join(work, "copies")
 	in, err := os.OpenRoot(root) // refuses links that lead outside
 	if err != nil || os.Mkdir(dir, 0o700) != nil {
@@ -67,7 +69,12 @@ func (c Check) recheck(ctx context.Context, root, work string, rules, files []st
 	if len(names) == 0 {
 		return
 	}
-	more, err := c.scan(ctx, dir, rules, true)
+	copies := slices.Sorted(maps.Keys(names))
+	ours, err := narrow(work, dir, copies)
+	if err != nil {
+		return
+	}
+	more, err := c.scan(ctx, dir, append([]string{ours}, extra...), true)
 	if err != nil {
 		return // these files stay listed as not read
 	}
