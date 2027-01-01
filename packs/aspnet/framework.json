@@ -1,0 +1,45 @@
+{
+  "name": "aspnet",
+  "files": "\\.cs$",
+  "needs": "Microsoft\\.AspNetCore|\\[ApiController\\]|WebApplication\\.Create",
+  "routes": [
+    {
+      "pattern": "\\[Http(?P<method>Get|Post|Put|Patch|Delete)(?:\\(\\s*\"(?P<path>[^\"]*)\"[^)]*\\))?[\\],]"
+    },
+    {
+      "pattern": "\\.Map(?P<method>Get|Post|Put|Patch|Delete)\\(\\s*\"(?P<path>[^\"]*)\\\""
+    }
+  ],
+  "parameter": "\\{(\\w+)[^}]*\\}",
+  "prefix": "(?s)\\[Route\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\s+(?P<name>\\w+)",
+  "before": 4,
+  "after": 20,
+  "checks": {
+    "login": [
+      "\\[Authorize|\\.RequireAuthorization\\("
+    ],
+    "admin": [
+      "(?i)\\[Authorize\\([^)]*admin|RequireAuthorization\\([^)]*admin"
+    ],
+    "owner": [
+      "(?i)(?:owner|user|customer|account|createdby)\\w*\\s*(?:==|!=)\\s*(?:User|user|userId|currentUser|me)\\b",
+      "AuthorizeAsync\\("
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?s)\\[Authorize[^\\]]*\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\b"
+    ],
+    "admin": [
+      "(?s)\\[Authorize\\([^\\]]*(?i:admin)[^\\]]*\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\b"
+    ]
+  },
+  "app_checks": {
+    "login": [
+      "FallbackPolicy\\s*=|MapControllers\\(\\)\\s*\\.RequireAuthorization\\("
+    ]
+  },
+  "public": [
+    "\\[AllowAnonymous|\\.AllowAnonymous\\("
+  ]
+}

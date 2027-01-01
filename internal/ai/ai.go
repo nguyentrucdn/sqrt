@@ -58,6 +58,7 @@ type talk struct {
 	book     Playbook
 	reader   *view.Reader
 	claim    func(model.Finding) bool
+	more     func(provider.Call) (string, error) // replaces report_finding
 	found    []model.Finding
 	rejected int
 	used     int
@@ -73,13 +74,7 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 		note(model.Skipped, "not done: the search for secrets did not finish, so your code was not sent")
 		return nil
 	}
-	var secret []model.Location
-	for _, f := range found {
-		if f.Class == "D1" {
-			secret = append(secret, f.Location)
-		}
-	}
-	v, err := view.Open(ctx, s.Root, secret)
+	v, err := view.Open(ctx, s.Root, secrets(found))
 	if err != nil {
 		return err
 	}
@@ -126,7 +121,7 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 		wg.Go(func() {
 			slots <- true
 			defer func() { <-slots }()
-			talks[i].hold(ctx, r.Provider, r.Tokens/len(books), opening(s, mode, b, v, found))
+			talks[i].hold(ctx, r.Provider, r.Tokens/len(books), provider.Request{System: rules, Tools: tools(b.Classes)}, opening(s, mode, b, v, found))
 			if r.Done != nil {
 				mu.Lock()
 				defer mu.Unlock()
@@ -161,6 +156,15 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	}
 	note(model.Completed, "it opened %d of %d files and used about %d,000 tokens. If it found nothing, that proves nothing", v.Opened(), len(v.Files()), (used+999)/1000)
 	return nil
+}
+
+func secrets(found []model.Finding) (out []model.Location) {
+	for _, f := range found {
+		if f.Class == "D1" {
+			out = append(out, f.Location)
+		}
+	}
+	return out
 }
 
 // searched reports whether the secrets check finished.
@@ -201,8 +205,8 @@ func opening(s *model.Snapshot, mode model.Mode, b Playbook, v *view.View, found
 }
 
 // hold runs the conversation until the model is done or its share of tokens is used.
-func (t *talk) hold(ctx context.Context, p provider.Provider, share int, opening string) {
-	c := p.Start(provider.Request{System: rules, Tools: tools(t.book.Classes)})
+func (t *talk) hold(ctx context.Context, p provider.Provider, share int, start provider.Request, opening string) {
+	c := p.Start(start)
 	c.Say(opening)
 	warned := false
 	for range maxTurns {
@@ -231,7 +235,7 @@ func (t *talk) hold(ctx context.Context, p provider.Provider, share int, opening
 		if t.used >= share {
 			t.problem = "stopped at the token limit"
 			// Its last reports cost nothing more, so they are still checked.
-			a.Calls = slices.DeleteFunc(a.Calls, func(c provider.Call) bool { return c.Name != "report_finding" })
+			a.Calls = slices.DeleteFunc(a.Calls, func(c provider.Call) bool { return c.Name != "report_finding" && c.Name != "record_route" })
 		}
 		var rs []provider.Result
 		for _, call := range a.Calls {

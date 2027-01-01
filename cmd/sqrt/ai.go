@@ -206,61 +206,72 @@ func inside(root, dir string) bool {
 
 // reviewer returns the AI review to run, and the model's name if code will be sent to it.
 func (a app) reviewer(ctx context.Context, o options, s *model.Snapshot, mode model.Mode, stderr io.Writer) (core.Reviewer, string, error) {
+	r, why, err := a.service(ctx, o, s, mode, stderr)
+	if err != nil {
+		return nil, "", err
+	}
+	if why != "" {
+		return skipped(why), "", nil
+	}
+	return r, r.Provider.Name(), nil
+}
+
+// service returns the AI the user set up, or why it may not be used for this target.
+func (a app) service(ctx context.Context, o options, s *model.Snapshot, mode model.Mode, stderr io.Writer) (r ai.Reviewer, why string, err error) {
 	if o.ai == "off" {
-		return skipped("switched off"), "", nil
+		return r, "switched off", nil
 	}
 	set, ok, err := a.loadAI()
 	if err != nil {
-		return nil, "", err
+		return r, "", err
 	}
 	if !ok {
 		if o.ai == "on" {
-			return nil, "", errors.New("AI review is not set up; run: sqrt setup --ai anthropic")
+			return r, "", errors.New("AI review is not set up; run: sqrt setup --ai anthropic")
 		}
-		return skipped("not set up, so only fixed rules looked at this. To add it: sqrt setup --ai anthropic"), "", nil
+		return r, "not set up, so only fixed rules looked at this. To add it: sqrt setup --ai anthropic", nil
 	}
 	client, err := guard.AI(set.Address)
 	if err != nil {
-		return nil, "", err
+		return r, "", err
 	}
 	cred, err := set.credential()
 	if err != nil {
 		if o.ai == "on" {
-			return nil, "", err
+			return r, "", err
 		}
-		return skipped("not done: " + err.Error()), "", nil
+		return r, "not done: " + err.Error(), nil
 	}
 	p, err := provider.New(set.Kind, client, set.Model, cred)
 	if err != nil {
-		return nil, "", err
+		return r, "", err
 	}
 	for _, dir := range o.packs {
 		if inside(s.Root, dir) {
-			return skipped("not done: the pack " + dir + " is inside the app being checked"), "", nil
+			return r, "not done: the pack " + dir + " is inside the app being checked", nil
 		}
 	}
 	books, err := ai.Playbooks(packs.Builtin, o.packs)
 	if err != nil {
-		return skipped("not done: " + err.Error()), "", nil
+		return r, "not done: " + err.Error(), nil
 	}
-	stays := set.stays(client)
-	if mode == model.Own && !stays && o.ai != "on" && !slices.Contains(set.Projects, s.Root) {
+	if mode == model.Own && !set.stays(client) && o.ai != "on" && !slices.Contains(set.Projects, s.Root) {
 		if !a.talks {
-			return skipped("not done: to send parts of this project to " + set.Model + ", add --ai on"), "", nil
+			return r, "not done: to send parts of this project to " + set.Model + ", add --ai on", nil
 		}
 		yes, err := a.ask(ctx, stderr, fmt.Sprintf("Send parts of %s to %s for review? Type yes: ", report.Clean(s.Root), report.Clean(set.Model)))
 		if err != nil {
-			return nil, "", err
+			return r, "", err
 		}
 		if !yes {
-			return skipped("not done: you chose not to send this project"), "", nil
+			return r, "not done: you chose not to send this project", nil
 		}
 		set.Projects = append(set.Projects, s.Root)
 		if err := a.saveAI(set); err != nil {
-			return nil, "", err
+			return r, "", err
 		}
 	}
-	r := ai.Reviewer{Provider: p, Books: books, Tokens: o.tokens, Together: 4}
+	r = ai.Reviewer{Provider: p, Books: books, Tokens: o.tokens, Together: 4}
 	if client.Local() {
 		r.Together = 1 // one computer answers no faster when asked twice
 	}
@@ -268,5 +279,5 @@ func (a app) reviewer(ctx context.Context, o options, s *model.Snapshot, mode mo
 		fmt.Fprintf(stderr, "Scanning, then asking %s. This can take some minutes.\n", report.Clean(set.Model))
 		r.Done = func(title string) { fmt.Fprintf(stderr, "AI review finished: %s\n", report.Clean(title)) }
 	}
-	return r, set.Model, nil
+	return r, "", nil
 }

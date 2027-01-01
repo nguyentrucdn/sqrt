@@ -38,6 +38,7 @@ const version = "0.1.0-dev"
 
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
+  sqrt access <folder> --url URL test whether users of your running app can see each other's data
   sqrt setup                     install the scanning engines
   sqrt setup --ai SERVICE        let an AI review code too (optional)
   sqrt version                   show the version
@@ -56,6 +57,15 @@ Options:
   --pack FOLDER            also use the rules and playbooks in FOLDER (can be repeated)
   --ai on|off              use or skip AI review (default: on once set up, after asking)
   --ai-tokens N            limit for AI review in one scan (default: 300000)
+
+Access test (your own app, running on this computer):
+  --url URL                its address, such as http://localhost:3000. Without it, only the map is made
+  --refresh                look for new routes and add them to sqrt-access.json
+  --allow-writes           also test changes. Use a test database
+
+  Two ordinary test users are needed, in environment variables. For each of A and B, set
+  SQRT_A_TOKEN, or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD.
+  SQRT_ADMIN_... is optional and makes the test of admin pages more certain.
 
 AI services, for setup:
   --ai anthropic           Claude, with the key in ANTHROPIC_API_KEY
@@ -146,6 +156,8 @@ func (a app) run(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	switch command {
 	case "scan":
 		code, err = a.scan(ctx, args, stdout, stderr)
+	case "access":
+		code, err = a.access(ctx, args, stdout, stderr)
 	case "setup":
 		err = a.setup(ctx, args, stdout)
 	case "version", "--version":
@@ -174,17 +186,26 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 type options struct {
-	target, mode, failOn, format, output, ai string
+	target, mode, failOn, format, output, ai, url string
 
-	tokens int
-	packs  []string
+	refresh, writes bool
+	tokens          int
+	packs           []string
 }
 
-func parseScan(args []string) (options, error) {
+func parseScan(args []string) (options, error) { return parse("scan", args) }
+
+func parse(command string, args []string) (options, error) {
 	var o options
-	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&o.mode, "mode", "", "")
+	if command == "access" {
+		fs.StringVar(&o.url, "url", "", "")
+		fs.BoolVar(&o.refresh, "refresh", false, "")
+		fs.BoolVar(&o.writes, "allow-writes", false, "")
+	} else {
+		fs.StringVar(&o.mode, "mode", "", "")
+	}
 	fs.StringVar(&o.failOn, "fail-on", "high", "")
 	fs.StringVar(&o.format, "format", "text", "")
 	fs.StringVar(&o.output, "output", "", "")
@@ -203,7 +224,7 @@ func parseScan(args []string) (options, error) {
 		}
 	}
 	if len(targets) != 1 {
-		return o, usageError("give one target to scan")
+		return o, usageError("give one target")
 	}
 	o.target = targets[0]
 	for _, c := range []struct {

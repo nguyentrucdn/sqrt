@@ -1,0 +1,50 @@
+{
+  "name": "express",
+  "files": "\\.([cm]?[jt]s|[jt]sx)$",
+  "needs": "(?:require\\(|from\\s+)['\"](?:express|fastify|koa-router|@koa/router|hono|restify|polka)['\"]",
+  "routes": [
+    {
+      "pattern": "(?m)(?i)\\b\\w*(?:app|router|routes?|server|api|fastify)\\w*\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`](?:\\s*,[^;\\n]*?\\b(?P<handler>\\w+(?:\\.\\w+)?)\\s*\\)\\s*;?\\s*$)?"
+    },
+    {
+      "pattern": "(?i)\\.route\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*\\)\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\b"
+    }
+  ],
+  "parameter": ":(\\w+)(?:\\([^)]*\\))?\\??",
+  "mount": "\\.\\s*(?:use|register|route)\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(])?(?:(?P<name>[\\w$]+)|require\\(\\s*['\"](?P<file>[^'\"]+)['\"]\\s*\\))(?:\\.\\w+)*\\s*\\)",
+  "import": "(?:(?:const|let|var)\\s+\\{?\\s*(?P<name>[\\w$]+)[^=\\n]*=\\s*require\\(\\s*|import\\s+\\{?\\s*(?P<name2>[\\w$]+)[^'\"\\n]*from\\s+)['\"](?P<file>\\.[^'\"]+)['\"]",
+  "handler": "(?:function\\s+NAME\\b|(?:const|let|var|exports\\.|static\\s+|async\\s+)\\s*NAME\\s*(?:=|\\()|\\.NAME\\s*=|^\\s+(?:async\\s+)?NAME\\s*\\()",
+  "before": 0,
+  "after": 25,
+  "checks": {
+    "login": [
+      "(?i)\\b(?:require|ensure|is|check|verify|must)_?(?:auth|login|logged|user|session|token|jwt)\\w*",
+      "(?i)\\bauth(?:enticate|enticated|Middleware|Guard|Required)?\\s*[,()]",
+      "passport\\.authenticate\\(",
+      "(?i)!\\s*req\\.(?:user|session)\\b"
+    ],
+    "admin": [
+      "(?i)\\b(?:require|ensure|is|check|must)_?(?:admin|role|permission)\\w*",
+      "(?i)\\.role\\s*!==?\\s*['\\\"]admin",
+      "(?i)\\bauthorize\\(\\s*['\\\"]admin"
+    ],
+    "owner": [
+      "(?i)(?:user_?id|owner(?:_?id)?|author(?:_?id)?|account_?id|created_?by)\\W{1,12}(?:req|request|ctx|c)\\.(?:user|session|auth|state)",
+      "(?i)(?:req|request|ctx|c)\\.(?:user|session|auth|state)[\\w.?]*\\s*[!=]==?",
+      "(?i)[!=]==?\\s*(?:req|request|ctx|c)\\.(?:user|session|auth)"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?im)^\\s*\\w*router\\w*\\.use\\(\\s*(?:\\w+\\.)?\\w*(?:auth|login|session|token|jwt)\\w*"
+    ],
+    "admin": [
+      "(?im)^\\s*\\w*router\\w*\\.use\\([^)\\n]*admin"
+    ]
+  },
+  "app_checks": {
+    "login": [
+      "(?im)^\\s*app\\.use\\(\\s*(?:\\w+\\.)?(?:require|ensure|check|verify)_?(?:auth|login)\\w*"
+    ]
+  }
+}

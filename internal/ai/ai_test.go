@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"sqrt/internal/access"
 	"sqrt/internal/ai/provider"
 	"sqrt/internal/model"
 	"sqrt/packs"
@@ -293,5 +294,31 @@ func TestPlaybooksFromAPack(t *testing.T) {
 		if _, err := Playbooks(packs.Builtin, []string{dir}); err == nil || !strings.Contains(err.Error(), "extra.md") {
 			t.Errorf("%.40q: %v", bad, err)
 		}
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "web.ex"), []byte("get \"/bills/:id\", Bill, :show\nget \"/old\", Old, :x\n"), 0o644)
+	route := func(path, quote string) provider.Call {
+		return call("record_route", map[string]any{"method": "GET", "path": path, "who": "owner", "list": "/bills", "file": "web.ex", "line": 1, "quote": quote})
+	}
+	s := &script{answers: func(turn int, _ string) (provider.Answer, error) {
+		switch turn {
+		case 1:
+			return ask(call("read_file", map[string]any{"path": "web.ex"})), nil
+		case 2:
+			return ask(route("/bills/:id", `get "/bills/:id", Bill`), route("/bills/{x}", `get "/bills/:id", Bill`), route("/made-up", `get "/made-up"`),
+				route("/old", `get "/old", Old`), route("//evil.example/", `get "/bills/:id", Bill`), call("report_finding", good())), nil
+		}
+		return provider.Answer{}, nil
+	}}
+	known := []access.Route{{Method: "GET", Path: "/old"}}
+	got, problem, err := Reviewer{Provider: s, Tokens: DefaultTokens}.Routes(context.Background(), &model.Snapshot{Root: dir}, known, nil, searchedOK)
+	if err != nil || problem != "" || len(got) != 1 || got[0].Path != "/bills/{id}" || got[0].Who != "owner" || got[0].Line != 1 || got[0].FoundBy != "ai" {
+		t.Errorf("%+v %q %v\n%+v", got, problem, err, s.results)
+	}
+	if _, problem, _ = (Reviewer{Provider: s}).Routes(context.Background(), &model.Snapshot{Root: dir}, nil, nil, nil); !strings.Contains(problem, "not sent") {
+		t.Errorf("%q", problem)
 	}
 }

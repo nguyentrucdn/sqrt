@@ -85,7 +85,11 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("%d findings hidden by this project's settings", r.Ignored)
 	}
 	writeCoverage(line, r.Coverage)
-	line("Not tested: %s", notTested)
+	if r.Target.Kind == "running app" {
+		line("Only access to these routes was tested. Run sqrt scan to check the code")
+	} else {
+		line("Not tested: %s", notTested)
+	}
 	return b.Flush()
 }
 

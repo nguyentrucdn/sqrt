@@ -19,8 +19,8 @@ func schema(props string, names ...string) json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{` + props + `},"required":` + string(req) + `,"additionalProperties":false}`)
 }
 
-func tools(classes []string) []provider.Tool {
-	ids, _ := json.Marshal(classes)
+// reading lets the model look at files and nothing else.
+func reading() []provider.Tool {
 	return []provider.Tool{
 		{Name: "list_files", Description: "List files in a folder. Large folders are summarised, so list a subfolder to see more.",
 			Schema: schema(`"folder":{"type":"string","description":"Empty for the top folder"},"pattern":{"type":"string","description":"A file name pattern such as *.java, or empty for all"}`, "folder", "pattern")},
@@ -28,15 +28,20 @@ func tools(classes []string) []provider.Tool {
 			Schema: schema(`"path":{"type":"string"},"start":{"type":"integer","description":"First line, from 1"},"count":{"type":"integer","description":"Number of lines"}`, "path", "start", "count")},
 		{Name: "search", Description: "Find lines that match a regular expression (RE2). Shows file, line number and text.",
 			Schema: schema(`"pattern":{"type":"string"},"files":{"type":"string","description":"A file name pattern such as *.go, a folder, or empty for all"}`, "pattern", "files")},
-		{Name: "report_finding", Description: "Propose one problem. It is checked against the file, and you are told if it is not accepted.",
+	}
+}
+
+func tools(classes []string) []provider.Tool {
+	ids, _ := json.Marshal(classes)
+	return append(reading(),
+		provider.Tool{Name: "report_finding", Description: "Propose one problem. It is checked against the file, and you are told if it is not accepted.",
 			Schema: schema(`"class":{"type":"string","enum":`+string(ids)+`},"severity":{"type":"string","enum":["low","medium","high"]},`+
 				`"title":{"type":"string","description":"Under 80 characters, in plain words"},"file":{"type":"string"},"line":{"type":"integer"},`+
 				`"quote":{"type":"string","description":"The code at that line, copied exactly, 1 to 12 lines"},`+
 				`"why":{"type":"string","description":"What an attacker can do and how, in one or two plain sentences"},`+
 				`"not_a_problem_if":{"type":"string","description":"The fact that would show you are wrong"},`+
 				`"fix":{"type":"string","description":"What to change, in words. No links and no commands"}`,
-				"class", "severity", "title", "file", "line", "quote", "why", "not_a_problem_if", "fix")},
-	}
+				"class", "severity", "title", "file", "line", "quote", "why", "not_a_problem_if", "fix")})
 }
 
 // run carries out one call. An error goes back to the model as text.
@@ -58,10 +63,16 @@ func (t *talk) run(ctx context.Context, c provider.Call) (string, error) {
 	case "search":
 		return t.reader.Search(ctx, in.Pattern, in.Files)
 	case "report_finding":
+		if t.more != nil {
+			break
+		}
 		return t.propose(model.Finding{
 			ID: "ai-" + t.book.Name, Class: in.Class, Title: in.Title, Why: in.Why, Fix: in.Fix, Severity: model.Level(strings.ToUpper(in.Severity)),
 			Location: model.Location{File: in.File, Line: in.Line},
 		}, in.Quote, in.Unless)
+	}
+	if t.more != nil {
+		return t.more(c)
 	}
 	return "", fmt.Errorf("there is no tool %q", c.Name)
 }

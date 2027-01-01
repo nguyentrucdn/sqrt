@@ -1,0 +1,186 @@
+package probe
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"maps"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"sqrt/internal/access"
+	"sqrt/internal/guard"
+)
+
+// Account is a test user. Use a token, a cookie, or a name and password.
+type Account struct{ User, Password, Token, Cookie string }
+
+func (a Account) empty() bool { return a == Account{} }
+
+type session struct {
+	who     string // A, B, admin or nobody
+	cookies map[string]string
+	token   string
+	raw     string // a cookie header given by the user
+}
+
+const (
+	maxBody     = 10 << 20
+	maxRequests = 2000
+)
+
+var pause = 50 * time.Millisecond // between requests
+
+// send makes a request that the plan allows and writes it to the log.
+func (t *test) send(ctx context.Context, s *session, method, path, kind string, body []byte) (guard.LocalReply, error) {
+	if t.sent++; t.sent > maxRequests {
+		return guard.LocalReply{}, errors.New("stopped after too many requests")
+	}
+	select {
+	case <-ctx.Done():
+		return guard.LocalReply{}, errors.New("stopped")
+	case <-time.After(pause):
+	}
+	h := map[string]string{"Accept": "application/json, text/html;q=0.9, */*;q=0.5"}
+	if kind != "" {
+		h["Content-Type"] = kind
+	}
+	if s.token != "" {
+		h["Authorization"] = s.token
+	}
+	var cookies []string
+	if s.raw != "" {
+		cookies = append(cookies, s.raw)
+	}
+	for _, n := range slices.Sorted(maps.Keys(s.cookies)) {
+		cookies = append(cookies, n+"="+s.cookies[n])
+	}
+	if len(cookies) > 0 {
+		h["Cookie"] = strings.Join(cookies, "; ")
+	}
+	r, err := t.client.Send(ctx, method, path, h, body, maxBody)
+	if ctx.Err() != nil {
+		err = errors.New("stopped")
+	}
+	if err != nil {
+		t.log(fmt.Sprintf("%-6s %s %s: no answer", s.who, method, path))
+		return r, err
+	}
+	t.log(fmt.Sprintf("%-6s %s %s: %d", s.who, method, path, r.Status))
+	for _, c := range r.Headers["Set-Cookie"] {
+		pair, _, _ := strings.Cut(c, ";")
+		if n, v, ok := strings.Cut(strings.TrimSpace(pair), "="); ok && s.who != nobody {
+			s.cookies[n] = v
+		}
+	}
+	return r, nil
+}
+
+var (
+	inputTag = regexp.MustCompile(`(?is)<input\b[^>]*>`)
+	isHidden = regexp.MustCompile(`(?i)\btype\s*=\s*["']?hidden`)
+	nameOf   = regexp.MustCompile(`(?i)\bname\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	valueOf  = regexp.MustCompile(`(?i)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+)
+
+func attribute(re *regexp.Regexp, tag string) string {
+	m := re.FindStringSubmatch(tag)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(m[1] + m[2])
+}
+
+// login returns a session for a test user.
+func (t *test) login(ctx context.Context, who string, a Account, l *access.LoginSteps) (*session, error) {
+	s := &session{who: who, cookies: map[string]string{}, raw: a.Cookie}
+	if a.Token != "" {
+		if s.token = a.Token; !strings.Contains(a.Token, " ") {
+			s.token = "Bearer " + a.Token
+		}
+	}
+	if a.Token != "" || a.Cookie != "" {
+		if strings.ContainsAny(a.Token+a.Cookie, "\r\n") {
+			return nil, fmt.Errorf("the token or cookie of user %s has more than one line", who)
+		}
+		return s, nil
+	}
+	if l == nil {
+		return nil, fmt.Errorf("to log in with a name and password, add login to %s, or use a token or cookie", access.FileName)
+	}
+	fill := strings.NewReplacer("{user}", a.User, "{password}", a.Password)
+	var body []byte
+	kind := "application/json"
+	if l.Format == "json" {
+		v := map[string]string{}
+		for k, x := range l.Fields {
+			v[k] = fill.Replace(x)
+		}
+		body, _ = json.Marshal(v)
+	} else {
+		kind = "application/x-www-form-urlencoded"
+		v := url.Values{}
+		// Login pages often hold a hidden value that must be sent back.
+		page, err := t.send(ctx, s, "GET", l.Path, "", nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, tag := range inputTag.FindAllString(string(page.Body), 100) {
+			if n := attribute(nameOf, tag); n != "" && isHidden.MatchString(tag) {
+				v.Set(n, attribute(valueOf, tag))
+			}
+		}
+		for k, x := range l.Fields {
+			v.Set(k, fill.Replace(x))
+		}
+		body = []byte(v.Encode())
+	}
+	before := fmt.Sprint(s.cookies)
+	r, err := t.send(ctx, s, "POST", l.Path, kind, body)
+	if err != nil {
+		return nil, err
+	}
+	if r.Status >= 400 {
+		return nil, fmt.Errorf("user %s could not log in: status %d", who, r.Status)
+	}
+	if l.Token != "" {
+		var v any
+		token := ""
+		if json.Unmarshal(r.Body, &v) == nil {
+			token = lookup(v, l.Token)
+		}
+		if token == "" {
+			return nil, fmt.Errorf("user %s: the login answer has no %q", who, l.Token)
+		}
+		s.token = "Bearer " + token
+	} else if fmt.Sprint(s.cookies) == before {
+		return nil, fmt.Errorf("user %s could not log in: the app gave no session cookie", who)
+	}
+	return s, nil
+}
+
+func lookup(v any, name string) string {
+	switch v := v.(type) {
+	case map[string]any:
+		if s, ok := v[name].(string); ok {
+			return s
+		}
+		for _, k := range slices.Sorted(maps.Keys(v)) {
+			if s := lookup(v[k], name); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if s := lookup(x, name); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}

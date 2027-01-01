@@ -1,0 +1,77 @@
+{
+  "name": "rails",
+  "files": "\\.rb$",
+  "needs": "Rails\\.application\\.routes|ActionController|< ApplicationController|Sinatra|require ['\\\"]sinatra",
+  "routes": [
+    {
+      "pattern": "(?m)^\\s*(?P<method>get|post|put|patch|delete)\\s+['\"](?P<path>/?[^'\"]*)['\"](?:\\s*,?\\s*(?:to:|=>)\\s*['\"](?P<handler>[\\w/]+#\\w+)['\"])?"
+    },
+    {
+      "pattern": "(?m)^\\s*resources\\s+:(?P<path>\\w+)(?:\\s*,|\\s*$|\\s+do\\b)",
+      "expand": [
+        {
+          "method": "GET",
+          "path": "",
+          "handler": "NAME#index"
+        },
+        {
+          "method": "POST",
+          "path": "",
+          "handler": "NAME#create"
+        },
+        {
+          "method": "GET",
+          "path": "/:id",
+          "handler": "NAME#show"
+        },
+        {
+          "method": "PATCH",
+          "path": "/:id",
+          "handler": "NAME#update"
+        },
+        {
+          "method": "DELETE",
+          "path": "/:id",
+          "handler": "NAME#destroy"
+        }
+      ]
+    }
+  ],
+  "parameter": ":(\\w+)",
+  "handler": "def\\s+NAME\\b",
+  "handler_file": "CONTROLLER_controller.rb",
+  "before": 0,
+  "after": 15,
+  "checks": {
+    "login": [
+      "(?i)\\b(?:authenticate|require|ensure)_?(?:user|login|auth|member|account)?!?\\b",
+      "(?i)unless\\s+(?:current_user|session|logged_in)"
+    ],
+    "admin": [
+      "(?i)\\b(?:require|authenticate|ensure|only)_?admin\\w*",
+      "(?i)unless\\s+current_user\\.admin\\?"
+    ],
+    "owner": [
+      "(?i)\\bcurrent_(?:user|account|member|customer)\\.\\w+(?:\\.\\w+)*\\.find",
+      "(?i)\\bauthorize!?\\b",
+      "(?i)(?:user|owner|author)(?:_id)?\\s*(?:==|!=|:|=>)\\s*(?:@?current_user|session)",
+      "policy_scope"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?m)^\\s*before_action\\s+:(?:authenticate|require|ensure)\\w*"
+    ],
+    "admin": [
+      "(?m)^\\s*before_action\\s+:\\w*admin\\w*"
+    ]
+  },
+  "app_checks": {
+    "login": [
+      "(?s)class\\s+ApplicationController.{0,400}?before_action\\s+:(?:authenticate|require|ensure)\\w*"
+    ]
+  },
+  "public": [
+    "allow_unauthenticated_access|skip_before_action\\s+:(?:authenticate|require)\\w*"
+  ]
+}
