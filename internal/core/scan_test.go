@@ -33,7 +33,7 @@ func TestScanKeepsGoingAfterAFailedCheck(t *testing.T) {
 			return nil
 		}),
 	})
-	if len(r.Findings) != 1 || r.Rating != model.High || !r.Incomplete || r.Ignored != 2 || r.SchemaVersion != "1.0" {
+	if len(r.Findings) != 1 || r.Rating != model.High || !r.Incomplete || r.Ignored != 2 || r.SchemaVersion != "1.1" {
 		t.Errorf("result = %+v", r)
 	}
 	want := []model.Coverage{
@@ -118,5 +118,45 @@ func TestLinksNeverShowPasswords(t *testing.T) {
 	b, _ := json.Marshal(r)
 	if strings.Contains(string(b), "secret") || !strings.Contains(string(b), "https://x.org/…") || !strings.Contains(string(b), "failed") {
 		t.Errorf("%s", b)
+	}
+}
+
+type reviewFunc func(found []model.Finding, out model.Sink) error
+
+func (f reviewFunc) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, done model.ScanResult, out model.Sink) error {
+	return f(done.Findings, out)
+}
+
+func TestReviewerCanOnlyAddSuspicions(t *testing.T) {
+	checks := map[string]Check{"a": checkFunc(func(out model.Sink) error {
+		out.AddFinding(model.Finding{ID: "fixed", Severity: model.Low, Confidence: model.Confirmed})
+		return nil
+	})}
+	r := Scan(context.Background(), &model.Snapshot{}, model.Vet, checks, reviewFunc(func(found []model.Finding, out model.Sink) error {
+		found[0].ID = "changed"
+		out.AddFinding(model.Finding{ID: "ai", Severity: model.High, Confidence: model.Confirmed, Malicious: true, KnownExploited: true})
+		out.AddIgnored(5)
+		out.AddCoverage(model.Coverage{Part: "AI review", Status: model.Failed, Required: true})
+		panic("boom")
+	}))
+	if len(r.Findings) != 2 || r.Findings[0].ID != "ai" || r.Findings[1].ID != "fixed" || r.Rating != model.Medium || r.Incomplete || r.Ignored != 0 {
+		t.Errorf("%+v", r)
+	}
+	if f := r.Findings[0]; f.Confidence != model.AISuspected || f.Malicious || f.KnownExploited {
+		t.Errorf("%+v", f)
+	}
+	if len(r.Coverage) != 2 || !strings.Contains(r.Coverage[1].Detail, "boom") {
+		t.Errorf("%+v", r.Coverage)
+	}
+}
+
+func TestExperimentalClassesAreMarked(t *testing.T) {
+	r := scan(nil, map[string]Check{"a": checkFunc(func(out model.Sink) error {
+		out.AddFinding(model.Finding{ID: "1", Class: "B1", Experimental: true})
+		out.AddFinding(model.Finding{ID: "2", Class: "H1"})
+		return nil
+	})})
+	if r.Findings[0].Experimental || !r.Findings[1].Experimental {
+		t.Errorf("%+v", r.Findings)
 	}
 }

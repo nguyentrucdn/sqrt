@@ -112,17 +112,24 @@ func TestPython(t *testing.T) {
 		files map[string]string
 		want  []string
 	}{
-		"plain setup.py": {map[string]string{"sdist/x-1/setup.py": "from setuptools import setup\nsetup()"}, nil},
-		"stealing":       {map[string]string{"sdist/x-1/setup.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/setup.py"}},
-		"downloads":      {map[string]string{"sdist/x-1/setup.py": "import urllib.request, subprocess\nurllib.request.urlretrieve(u, 'a')\nsubprocess.run(['./a'])"}, []string{"install-downloads MEDIUM sdist/x-1/setup.py"}},
-		"own backend":    {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nbuild-backend = 'b'\nbackend-path = ['_x']", "sdist/x-1/_x/b.py": "exec(base64.b64decode(x))"}, []string{"install-hidden-code HIGH sdist/x-1/_x/b.py"}},
-		"pth":            {map[string]string{"wheel/x.pth": "./lib\nimport x; x.go()\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
-		"harmful pth":    {map[string]string{"wheel/x-1.data/purelib/x.pth": "import os, subprocess; subprocess.Popen(['python'])\n"}, []string{"startup-file HIGH wheel/x-1.data/purelib/x.pth"}},
-		"setuptools":     {map[string]string{"wheel/distutils-precedence.pth": "import os; var = 'SETUPTOOLS_USE_DISTUTILS'; enabled = os.environ.get(var, 'local') == 'local'; enabled and __import__('_distutils_hack').add_shim(); \n"}, nil},
-		"plain exec pth": {map[string]string{"wheel/x.pth": "import sys; exec('import x')\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
-		"path only pth":  {map[string]string{"wheel/x.pth": "./lib\n# import x\n"}, nil},
-		"sitecustomize":  {map[string]string{"wheel/sitecustomize.py": "x = 1"}, []string{"startup-file HIGH wheel/sitecustomize.py"}},
-		"not at the top": {map[string]string{"wheel/a/sitecustomize.py": "x = 1"}, nil},
+		"plain setup.py":    {map[string]string{"sdist/x-1/setup.py": "from setuptools import setup\nsetup()"}, nil},
+		"stealing":          {map[string]string{"sdist/x-1/setup.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/setup.py"}},
+		"downloads":         {map[string]string{"sdist/x-1/setup.py": "import urllib.request, subprocess\nurllib.request.urlretrieve(u, 'a')\nsubprocess.run(['./a'])"}, []string{"install-downloads MEDIUM sdist/x-1/setup.py"}},
+		"own backend":       {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nbuild-backend = 'b'\nbackend-path = ['_x']", "sdist/x-1/_x/b.py": "exec(base64.b64decode(x))"}, []string{"install-hidden-code HIGH sdist/x-1/_x/b.py"}},
+		"build hook":        {map[string]string{"sdist/x-1/pyproject.toml": "[tool.ruff]\nx = 1\n[tool.poetry]\nbuild = 'b.py'\n", "sdist/x-1/b.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/b.py"}},
+		"style settings":    {map[string]string{"sdist/x-1/pyproject.toml": "[tool.ruff.lint]\nper-file-ignores = {\"a.py\" = [\"E402\"]}\n[tool.mypy]\nfiles = ['a.py']\n", "sdist/x-1/a.py": "open(home + '/.aws/credentials')"}, nil},
+		"fake settings":     {map[string]string{"sdist/x-1/pyproject.toml": "[tool.poetry]\nx = \"\"\"\n[tool.ruff]\n\"\"\"\nbuild = 'b.py'\n", "sdist/x-1/b.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/b.py"}},
+		"link in a comment": {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nrequires = [\n  'a', # see https://x.test/1\n  # 'b @ https://x.test/2'\n  'c>=1',\n]\n"}, nil},
+		"hidden link":       {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nrequires = [\n  'a[b]', # ]\n  # ]\n  'c @ https://x.test/c.zip',\n]\n"}, []string{"install-build-link HIGH sdist/x-1/pyproject.toml"}},
+		"hidden backend":    {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nbuild-backend = 'b'\nbackend-path = [ # ]\n '_x']", "sdist/x-1/_x/b.py": "exec(base64.b64decode(x))"}, []string{"install-hidden-code HIGH sdist/x-1/_x/b.py"}},
+		"only a comment":    {map[string]string{"sdist/x-1/setup.py": "# put the login in ~/.netrc\nurlopen(u)"}, []string{"install-names-keys LOW sdist/x-1/setup.py"}},
+		"pth":               {map[string]string{"wheel/x.pth": "./lib\nimport x; x.go()\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
+		"harmful pth":       {map[string]string{"wheel/x-1.data/purelib/x.pth": "import os, subprocess; subprocess.Popen(['python'])\n"}, []string{"startup-file HIGH wheel/x-1.data/purelib/x.pth"}},
+		"setuptools":        {map[string]string{"wheel/distutils-precedence.pth": "import os; var = 'SETUPTOOLS_USE_DISTUTILS'; enabled = os.environ.get(var, 'local') == 'local'; enabled and __import__('_distutils_hack').add_shim(); \n"}, nil},
+		"plain exec pth":    {map[string]string{"wheel/x.pth": "import sys; exec('import x')\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
+		"path only pth":     {map[string]string{"wheel/x.pth": "./lib\n# import x\n"}, nil},
+		"sitecustomize":     {map[string]string{"wheel/sitecustomize.py": "x = 1"}, []string{"startup-file HIGH wheel/sitecustomize.py"}},
+		"not at the top":    {map[string]string{"wheel/a/sitecustomize.py": "x = 1"}, nil},
 	} {
 		if got := run(t, "pypi", model.Vet, tt.files).summary(); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)

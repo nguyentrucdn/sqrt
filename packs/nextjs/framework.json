@@ -1,0 +1,36 @@
+{
+  "name": "nextjs",
+  "files": "(^|/)app/(.*/)?route\\.[jt]sx?$|(^|/)pages/api/.*\\.[jt]sx?$",
+  "needs": "(?:from\\s+['\"]next(?:/[^'\"]*)?['\"]|\"next\"\\s*:|\\bNextRe(?:quest|sponse)\\b|\\bNextApiRe(?:quest|sponse)\\b|export\\s+(?:async\\s+)?function\\s+(?:GET|POST)\\b)",
+  "file_route": "(?:^|/)(?:app(?P<path>/.*)?/route|pages(?P<path2>/api/.*?)(?:/index)?)\\.[jt]sx?$",
+  "routes": [
+    {
+      "pattern": "(?m)^export\\s+(?:async\\s+)?(?:function|const)\\s+(?P<method>GET|POST|PUT|PATCH|DELETE)\\b"
+    },
+    {
+      "pattern": "(?m)^export\\s+default\\s+(?:async\\s+)?(?:function\\b|\\w+)",
+      "method": "GET"
+    }
+  ],
+  "parameter": "\\[(?:\\.\\.\\.)?(\\w+)\\]",
+  "remove": "/\\([^)/]*\\)|/@\\w+",
+  "before": 0,
+  "after": 40,
+  "checks": {
+    "login": [
+      "\\b(?:getServerSession|auth|getSession|currentUser|getUser|validateRequest|getToken)\\s*\\(",
+      "(?i)\\b(?:require|ensure)_?(?:auth|user|login|session)\\w*"
+    ],
+    "admin": [
+      "(?i)\\.role\\s*!==?\\s*['\\\"]admin",
+      "(?i)\\b(?:require|ensure|is)_?admin\\w*"
+    ],
+    "owner": [
+      "(?i)(?:user_?id|owner(?:_?id)?|author(?:_?id)?)\\W{1,10}(?:session|user|auth)\\b",
+      "(?i)\\b(?:session|user)[\\w.?!]*\\.id\\b\\s*[!=]=="
+    ]
+  },
+  "comments": "c",
+  "app_checks": {},
+  "file_checks": {}
+}

@@ -58,6 +58,17 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("No issues found in the checks completed")
 	}
 
+	for _, p := range r.Paths {
+		tag := ""
+		if p.Confidence == model.AISuspected {
+			tag = " (a step is only suspected by AI)"
+		}
+		line("\nPossible attack%s: %s", tag, p.Title)
+		for i, s := range p.Steps {
+			line("  %d. %s", i+1, s.Text)
+		}
+	}
+
 	for _, g := range group(r.Findings) {
 		f := g[0]
 		mark := "✗"
@@ -69,11 +80,19 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		if f.KnownExploited {
 			tags = append(tags, "KNOWN EXPLOITED")
 		}
+		if f.Experimental {
+			tags = append(tags, "EXPERIMENTAL")
+		}
 		line("  %s", strings.Join(tags, " · "))
 		if where := places(g); where != "" {
 			line("  Where: %s", where)
 		}
 		line("  Found: %s%s", f.Evidence, others(g))
+		if f.Confidence == model.AISuspected {
+			line("  AI's reason: %s", f.Why)
+			line("  AI's advice: %s", f.Fix)
+			continue
+		}
 		line("  Why:   %s", f.Why)
 		line("  Fix:   %s", f.Fix)
 	}
@@ -85,8 +104,16 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("%d findings hidden by this project's settings", r.Ignored)
 	}
 	writeCoverage(line, r.Coverage)
-	line("Not tested: %s", notTested)
+	line("%s", limits(r))
 	return b.Flush()
+}
+
+// limits says what this kind of run never covers.
+func limits(r model.ScanResult) string {
+	if r.Target.Kind == "running app" {
+		return "Only access to these routes was tested. Run sqrt scan to check the code"
+	}
+	return "Not tested: " + notTested
 }
 
 const maxPlaces = 3 // shown for each group of findings
@@ -161,7 +188,9 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		if shown[c.Part]++; shown[c.Part] == 1 {
 			order = append(order, c.Part)
 		}
-		if c.Status != model.Completed {
+		if c.Part == model.Withdrawn {
+			limit[c.Part] = len(coverage)
+		} else if c.Status != model.Completed {
 			limit[c.Part] = maxProblems
 		}
 		if shown[c.Part] <= max(maxNotes, limit[c.Part]) {

@@ -61,19 +61,32 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 	defer os.RemoveAll(work)
 
-	current, err := c.search(ctx, work, s.Root, mode, out, "dir", s.Root)
+	hide := func(r result) {
+		if h, ok := out.(model.Hider); ok {
+			h.AddHidden(model.Location{File: r.File, Line: r.StartLine})
+		}
+	}
+	current, hidden, err := c.search(ctx, work, s.Root, mode, out, "dir", s.Root)
 	if err != nil {
 		out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: err.Error()})
 		return nil
+	}
+	for _, r := range hidden {
+		hide(r)
 	}
 	more, err := copySkipped(s.Root, filepath.Join(work, "copies"))
 	if err != nil {
 		return err
 	}
 	if len(more.names) > 0 {
-		rs, err := c.search(ctx, work, s.Root, mode, out, "dir", more.dir)
+		rs, hidden, err := c.search(ctx, work, s.Root, mode, out, "dir", more.dir)
 		if err != nil {
 			out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: err.Error()})
+		}
+		for _, r := range hidden {
+			r.File = more.names[r.File]
+			r.StartLine-- // our extra first line
+			hide(r)
 		}
 		for _, r := range rs {
 			r.File = more.names[r.File]
@@ -113,27 +126,28 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 }
 
 // search runs Gitleaks. In own mode, results the project chose to ignore are only counted.
-func (c Check) search(ctx context.Context, work, root string, mode model.Mode, out model.Sink, command ...string) ([]result, error) {
+func (c Check) search(ctx context.Context, work, root string, mode model.Mode, out model.Sink, command ...string) (visible, hidden []result, err error) {
 	all, err := c.scan(ctx, work, root, true, command)
 	if err != nil || mode != model.Own || len(all) == 0 {
-		return all, err
+		return all, nil, err
 	}
 	shown, err := c.scan(ctx, work, root, false, command)
 	if err != nil {
-		return all, nil // the project's settings are broken: hide nothing
+		return all, nil, nil // the project's settings are broken: hide nothing
 	}
 	keep := map[string]bool{}
 	for _, r := range shown {
 		keep[r.key()] = true
 	}
-	var visible []result
 	for _, r := range all {
 		if keep[r.key()] {
 			visible = append(visible, r)
+		} else {
+			hidden = append(hidden, r)
 		}
 	}
-	out.AddIgnored(len(all) - len(visible))
-	return visible, nil
+	out.AddIgnored(len(hidden))
+	return visible, hidden, nil
 }
 
 // scan runs Gitleaks once. With strict set, the target's own settings cannot hide anything.
@@ -220,6 +234,9 @@ func finding(r result, mode model.Mode) model.Finding {
 		f.Severity = model.Medium
 		f.Why = "A leaked key puts its owner at risk first, and could let someone tamper with this app."
 		f.Fix = "Tell the app's maintainers privately."
+		if r.RuleID == "generic-api-key" { // a guess from a name such as "token"
+			f.Severity = model.Low
+		}
 	case r.RuleID == "generic-api-key":
 		f.Severity = model.Medium
 	}

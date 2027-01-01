@@ -5,5 +5,5 @@ import "embed"
 
 // Builtin contains one folder per pack. Tests are left out of the program.
 //
-//go:embed */pack.json */rules/*.yml
+//go:embed */pack.json */rules/*.yml */playbooks/*.md */framework.json */paths.json
 var Builtin embed.FS

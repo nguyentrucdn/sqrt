@@ -1,0 +1,48 @@
+{
+  "name": "python-web",
+  "files": "\\.py$",
+  "needs": "(?m)^\\s*(?:from|import)\\s+(?:flask|fastapi|quart|sanic|starlette|litestar|bottle)\\b",
+  "routes": [
+    {
+      "pattern": "(?m)^[ \\t]*@(?P<on>\\w+)(?:\\.\\w+)*?\\.(?P<method>get|post|put|patch|delete)\\(\\s*(?:path\\s*=\\s*)?(?:[rf]?['\"](?P<path>[^'\"]*)['\"]|(?P<odd>[A-Za-z_]))"
+    },
+    {
+      "pattern": "(?m)^[ \\t]*@(?P<on>\\w+)(?:\\.\\w+)*?\\.route\\(\\s*(?:[rf]?['\"](?P<path>[^'\"]*)['\"]|(?P<odd>[A-Za-z_]))(?:[^)\\n]*methods\\s*=\\s*[\\[(]\\s*['\"](?P<method>\\w+)['\"])?",
+      "method": "GET"
+    }
+  ],
+  "parameter": "<(?:\\w+(?:\\([^)]*\\))?:)?(\\w+)>|\\{(\\w+)(?::\\w+)?\\}",
+  "mount": "(?P<on>\\w+)\\.(?:include_router|register_blueprint)\\(\\s*(?P<name>\\w+)(?:\\.\\w+)?(?:(?:[^()]|\\([^()]*\\))*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"])?",
+  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b",
+  "before": 6,
+  "after": 30,
+  "checks": {
+    "login": [
+      "@(?:\\w+\\.)?(?:login_required|jwt_required|auth_required|requires_auth|require_login|token_required|authenticated)\\b",
+      "Depends\\(\\s*(?:\\w+\\.)*(?:get_)?(?:current|require|verify|active)\\w*",
+      "(?:['\"]\\w*user\\w*['\"]\\s+not\\s+in\\s+session|not\\s+(?:session|current_user|g\\.user)\\b|session\\.get\\()"
+    ],
+    "admin": [
+      "(?i)@(?:\\w+\\.)?\\w*(?:admin|roles?)_?\\w*(?:required|accepted)?\\b",
+      "(?i)Depends\\([^)]*admin",
+      "(?i)not\\s+\\w*user\\.is_admin"
+    ],
+    "owner": [
+      "(?i)(?:user_?id|owner(?:_?id)?|author(?:_?id)?)\\s*(?:==|!=|=|:)\\s*(?:current_user|user|g\\.user|session)\\b",
+      "(?i)(?:current_user|g\\.user|session)[\\w.\\[\\]'\\\"]*\\s*(?:==|!=)"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?s)(?P<on>\\w+)\\s*=\\s*(?:\\w+\\.)?(?:APIRouter|FastAPI)\\((?:[^()]|\\([^()]*\\))*?dependencies\\s*=\\s*\\[\\s*Depends\\(\\s*\\w*(?:user|auth|login|token)"
+    ]
+  },
+  "app_checks": {},
+  "comments": "hash",
+  "groups": [
+    {
+      "pattern": "(?s)(?P<name>\\w+)\\s*=\\s*(?:\\w+\\.)?(?:Blueprint|APIRouter)\\((?:[^()]|\\([^()]*\\))*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"]"
+    }
+  ],
+  "router": "(?:Blueprint|APIRouter)\\("
+}

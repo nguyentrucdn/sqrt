@@ -28,3 +28,8 @@ def many():
     marks = ",".join(["?"] * len(ids))
     column = COLUMNS[request.args["by"]]
     return cur.execute(f"SELECT {column} FROM t WHERE id IN ({marks})", ids)
+
+def install(self, old):
+    req = self.requirements()
+    new = sorted(req[key] for key in req.keys() - old) or list(req.values())
+    self._env.execute(f"install {new}")

@@ -1,0 +1,49 @@
+{
+  "name": "nestjs",
+  "files": "\\.ts$",
+  "needs": "from\\s+['\\\"]@nestjs/common['\\\"]",
+  "comments": "c",
+  "routes": [
+    {
+      "pattern": "@(?P<method>Get|Post|Put|Patch|Delete)\\(\\s*(?:['\"`](?P<path>[^'\"`]*)['\"`]|(?P<odd>[A-Za-z]\\w*))?"
+    }
+  ],
+  "parameter": ":(\\w+)",
+  "app_prefix": "setGlobalPrefix\\(\\s*['\"`](?P<path>[^'\"`]+)",
+  "groups": [
+    {
+      "pattern": "(?s)@Controller\\(\\s*(?:\\{[^}]*?path\\s*:\\s*)?(?:['\"`](?P<path>[^'\"`]*)['\"`])?[^)]*\\)(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:export\\s+)?(?:default\\s+)?class"
+    }
+  ],
+  "before": 8,
+  "after": 25,
+  "checks": {
+    "login": [
+      "(?i)@UseGuards\\([^)]*(?:auth|jwt|login|session)"
+    ],
+    "admin": [
+      "(?i)@Roles\\([^)]*admin|@UseGuards\\([^)]*admin"
+    ],
+    "owner": [
+      "(?i)(?:user_?id|owner(?:_?id)?|author(?:_?id)?)\\W{1,12}(?:req|request|user|currentUser)\\b",
+      "(?i)(?:req\\.user|user|currentUser)[\\w.?]*\\s*[!=]==?"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?is)@UseGuards\\([^)]*(?:auth|jwt|login|session)[^)]*\\)(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:export\\s+)?(?:default\\s+)?class"
+    ],
+    "admin": [
+      "(?is)@(?:Roles|UseGuards)\\([^)]*admin[^)]*\\)(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:export\\s+)?(?:default\\s+)?class"
+    ]
+  },
+  "app_checks": {
+    "login": [
+      "(?i)provide\\s*:\\s*APP_GUARD\\s*,\\s*useClass\\s*:\\s*\\w*(?:auth|jwt)",
+      "(?i)useGlobalGuards\\([^;]*(?:auth|jwt)"
+    ]
+  },
+  "public": [
+    "@Public\\(|@SkipAuth|@AllowAnonymous"
+  ]
+}

@@ -169,3 +169,21 @@ func TestFileNameCannotFakeProgress(t *testing.T) {
 		}
 	}
 }
+
+// The engine hides some results at its usual level. One of them matters: full write access.
+func TestWriteAllInOneJob(t *testing.T) {
+	hidden := func(ident, annotation string) map[string]any {
+		p := problem(ident, "High", "High", false)
+		p["determinations"].(map[string]string)["persona"] = "Pedantic"
+		p["locations"].([]any)[1].(map[string]any)["symbolic"].(map[string]any)["annotation"] = annotation
+		return p
+	}
+	rs := []map[string]any{hidden("excessive-permissions", "uses write-all permissions"), hidden("excessive-permissions", "contents: write is overly broad at the workflow level"), hidden("anonymous-definition", "this job")}
+	out, f := run(t, model.Own, []string{workflow}, []string{workflow}, rs, rs)
+	if len(out.findings) != 1 || out.findings[0].Evidence != "uses write-all permissions" || out.ignored != 0 {
+		t.Errorf("result = %+v", out)
+	}
+	if !slices.Contains(f.calls[0], "--persona=pedantic") {
+		t.Error("the engine was not asked for hidden results")
+	}
+}

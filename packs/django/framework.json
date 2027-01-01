@@ -1,0 +1,71 @@
+{
+  "name": "django",
+  "files": "\\.py$",
+  "needs": "(?m)^\\s*(?:from|import)\\s+(?:django|rest_framework)\\b",
+  "routes": [
+    {
+      "pattern": "(?m)\\b(?:re_)?path\\(\\s*r?['\"]\\^?(?P<path>[^'\"$]*)\\$?['\"]\\s*,\\s*(?:csrf_exempt\\()?(?P<handler>\\w+(?:\\.\\w+)*?)(?:\\.as_view\\([^)]*\\))?\\s*[,)]",
+      "method": "GET"
+    },
+    {
+      "pattern": "\\b(?P<on>\\w+)\\.register\\(\\s*r?['\"](?P<path>[^'\"]+)['\"]\\s*,\\s*(?P<handler>\\w+(?:\\.\\w+)*)",
+      "expand": [
+        {
+          "method": "GET",
+          "path": "/"
+        },
+        {
+          "method": "POST",
+          "path": "/"
+        },
+        {
+          "method": "GET",
+          "path": "/<pk>/"
+        },
+        {
+          "method": "PUT",
+          "path": "/<pk>/"
+        },
+        {
+          "method": "DELETE",
+          "path": "/<pk>/"
+        }
+      ]
+    }
+  ],
+  "skip_handlers": "^(include|admin.*)$",
+  "parameter": "<(?:\\w+:)?(\\w+)>|\\(\\?P<(\\w+)>[^)]*\\)|\\([^()]*\\)",
+  "mount": "path\\(\\s*r?['\"]\\^?(?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*\\(?['\"](?P<file>[\\w.]+)['\"]",
+  "handler": "(?:def|class)\\s+NAME\\b",
+  "before": 5,
+  "after": 30,
+  "checks": {
+    "login": [
+      "@login_required|LoginRequiredMixin|IsAuthenticated\\b|permission_required|request\\.user\\.is_authenticated"
+    ],
+    "admin": [
+      "staff_member_required|IsAdminUser|is_staff|is_superuser|user_passes_test"
+    ],
+    "owner": [
+      "(?i)(?:user|owner|author|created_by)\\s*=\\s*(?:self\\.)?request\\.user",
+      "(?:self\\.)?request\\.user\\s*(?:==|!=)",
+      "(?:==|!=)\\s*(?:self\\.)?request\\.user"
+    ]
+  },
+  "app_checks": {
+    "login": [
+      "LoginRequiredMiddleware",
+      "DEFAULT_PERMISSION_CLASSES['\\\"]\\s*:\\s*[\\[(]\\s*['\\\"]rest_framework\\.permissions\\.(?:IsAuthenticated|DjangoModelPermissions)['\\\"]"
+    ]
+  },
+  "public": [
+    "login_not_required|AllowAny"
+  ],
+  "comments": "hash",
+  "groups": [
+    {
+      "pattern": "path\\(\\s*r?['\"]\\^?(?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*(?P<name>\\w+)\\.urls"
+    }
+  ],
+  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b"
+}

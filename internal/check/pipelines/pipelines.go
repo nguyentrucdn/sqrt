@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -46,7 +47,7 @@ var classes = map[string]string{
 type result struct {
 	Ident, Desc, URL string
 	Ignored          bool
-	Determinations   struct{ Severity, Confidence string }
+	Determinations   struct{ Severity, Confidence, Persona string }
 	Locations        []struct {
 		Symbolic struct {
 			Kind, Annotation string
@@ -152,7 +153,7 @@ func (c Check) scan(ctx context.Context, root string, strict bool) (rs []result,
 	if err != nil {
 		return nil, nil, err
 	}
-	args := []string{"--offline", "--no-progress", "--color=never", "--no-exit-codes", "--format=json-v1", "--collect=all"}
+	args := []string{"--offline", "--no-progress", "--color=never", "--no-exit-codes", "--format=json-v1", "--collect=all", "--persona=pedantic"}
 	if strict {
 		args = append(args, "--no-config", "--no-ignores")
 	}
@@ -176,6 +177,11 @@ func (c Check) scan(ctx context.Context, root string, strict bool) (rs []result,
 	if err := json.Unmarshal(got.Stdout, &rs); err != nil {
 		return nil, nil, fmt.Errorf("read zizmor result: %w", err)
 	}
+	// Pedantic results are mostly about style. Full write access is not.
+	rs = slices.DeleteFunc(rs, func(r result) bool {
+		_, annotation := where(r)
+		return r.Determinations.Persona != "" && r.Determinations.Persona != "Regular" && !(r.Ident == "excessive-permissions" && strings.Contains(annotation, "write-all"))
+	})
 	return rs, read, nil
 }
 

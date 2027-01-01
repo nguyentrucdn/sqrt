@@ -1,0 +1,52 @@
+{
+  "name": "go-web",
+  "files": "(?:[^t]|[^s]t|[^e]st|[^t]est|[^_]test)\\.go$",
+  "needs": "\\\"net/http\\\"|gin-gonic/gin|go-chi/chi|labstack/echo|gofiber/fiber|gorilla/mux",
+  "routes": [
+    {
+      "pattern": "(?m)\\b(?P<on>\\w+)\\.(?:HandleFunc|Handle)\\(\\s*[\"`](?:(?P<method>GET|POST|PUT|PATCH|DELETE)\\s+)?[^\"`/\\s]*(?P<path>/[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?",
+      "method": "GET"
+    },
+    {
+      "pattern": "(?m)\\b(?P<on>\\w+)\\.(?P<method>GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\\(\\s*[\"`](?P<path>/?[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?"
+    }
+  ],
+  "parameter": "\\{(\\w+)(?:\\.\\.\\.|:[^}]*)?\\}|:(\\w+)",
+  "remove": "\\{\\$\\}",
+  "handler": "func\\s+(?:\\([^)]*\\)\\s*)?NAME\\s*\\(",
+  "before": 0,
+  "after": 25,
+  "checks": {
+    "login": [
+      "(?i)\\b(?:require|ensure|check|must|with)_?(?:auth|login|user|session)\\w*",
+      "(?i)\\bcurrent_?user\\(|userFrom\\w*\\("
+    ],
+    "admin": [
+      "(?i)\\b(?:require|ensure|only|is)_?admin\\w*"
+    ],
+    "owner": [
+      "(?i)\\.(?:owner|user)(?:id)?\\s*(?:==|!=)",
+      "(?i)(?:==|!=)\\s*\\w*(?:user|owner)\\w*(?:\\.\\w+)?",
+      "(?i)(?:owner|user)(?:_id)?\\s*=\\s*(?:\\$\\d|\\?)"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?im)\\b(?P<on>\\w+)\\.Use\\((?:[^()\\n]|\\([^()]*\\))*(?:auth|login|session|jwt)\\w*"
+    ],
+    "admin": [
+      "(?im)\\b(?P<on>\\w+)\\.Use\\((?:[^()\\n]|\\([^()]*\\))*admin\\w*"
+    ]
+  },
+  "app_checks": {},
+  "comments": "c",
+  "skip": "(?:http|client|resty)\\w*\\.(?:Get|Post)\\(",
+  "groups": [
+    {
+      "pattern": "(?m)\\b(?P<name>\\w+)\\s*:?=\\s*(?P<on>\\w+)\\.(?:Group|PathPrefix)\\(\\s*[\"`](?P<path>[^\"`]*)[\"`]"
+    },
+    {
+      "pattern": "\\b\\w+\\.Route\\(\\s*[\"`](?P<path>[^\"`]*)[\"`]\\s*,\\s*func\\([^)]*\\)\\s*\\{"
+    }
+  ]
+}

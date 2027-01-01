@@ -2,7 +2,7 @@
 
 An open-source security scanner. Use it to check **your own app**, or to check **an app before you use it**.
 
-> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, and packages that differ from their public source. It does **not** yet check for missing access checks, or what an app does while running. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
+> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It can also test your running app, to prove whether one user can open another user's data. It does **not** yet test a running app for anything else. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -23,7 +23,70 @@ You can scan:
 ./bin/sqrt scan pypi:name@version
 ```
 
+Other ways to read the result:
+
+```
+./bin/sqrt scan ./my-app --format html --output report.html     # open it in a browser
+./bin/sqrt scan ./my-app --format sarif --output sqrt.sarif     # for GitHub code scanning
+./bin/sqrt scan ./my-app --format json                          # for other programs
+```
+
+Where findings can join into one attack, the report shows the steps, for example: installing a package runs a file, which reads your keys, and sends them out.
+
+| Rating | Meaning |
+|---|---|
+| CRITICAL | A known malicious package, or code that runs at install, reads your keys and can send them out |
+| HIGH | A serious finding, or a flaw already used in real attacks |
+| MEDIUM | Worth a look. AI alone never rates higher than this |
+| LOW | Only minor findings, or none |
+
+**EXPERIMENTAL** marks a kind of problem outside the 22 core classes. Those checks have had less testing. How well the checks work, including what they miss, is in [docs/accuracy.md](docs/accuracy.md).
+
 Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, `1` at or above it, `2` failed or incomplete.
+
+## Scan without internet
+
+```
+./bin/sqrt setup --offline            # downloads lists of known flaws, about 320 MB; repeat every week
+./bin/sqrt scan ./my-app --offline
+```
+
+With `--offline`, sqrt contacts no other computer. An AI is used only if it runs on your own. The report shows the age of the lists. If they are more than 30 days old, the scan counts as **INCOMPLETE**. Only folders can be scanned this way.
+
+## AI review (optional)
+
+Fixed rules cannot understand what an app is for. An AI can, but it makes mistakes, so its findings are marked **AI SUSPECTED** and never raise the risk above MEDIUM.
+
+```
+./bin/sqrt setup --ai anthropic                                          # Claude; reads ANTHROPIC_API_KEY
+./bin/sqrt setup --ai http://localhost:11434/v1 --model qwen3.5:9b       # a model on your own computer
+./bin/sqrt setup --ai https://ai.example.com/v1 --model NAME --key-env MY_KEY
+```
+
+- You agree once at setup, and once more for each of your own projects. In scripts, add `--ai on`.
+- The AI can only list, read and search files. Every finding must quote code that is really there, or it is dropped.
+- It stops at a token limit (`--ai-tokens`, default 300,000), and the report says what it did not get to.
+- Each suspicion gets a second look, in which the AI tries to prove it wrong. To withdraw one, it must quote real code that proves it wrong, and every report names what was withdrawn.
+- "The AI found nothing" is never a pass. Code under review can contain text that misleads it.
+- A local model is private and free, but slower and weaker. Give it a context of 32,000 tokens or more.
+
+## Can one user see another user's data?
+
+This is one of the most common serious mistakes in web apps, and only a running app can prove it. Start your app on your own computer with two ordinary test users, each with some data of their own. Then:
+
+```
+export SQRT_A_TOKEN=...  SQRT_B_TOKEN=...      # or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD
+./bin/sqrt access ./my-app --url http://localhost:3000
+```
+
+The first run writes `sqrt-access.json`: the routes it found and a guess of who may use each one. Correct it, set `confirmed` to `true`, and run again. It then opens user A's items as user B and as a stranger, and compares what comes back.
+
+- It only talks to apps on this computer and follows no redirects.
+- It only opens pages, and skips addresses that name an action, such as `/logout` or `/deleteAccount`. An app can still change data when a page is opened, so **use a test database**. With `--allow-writes` it also tries changes that you wrote in the map. It never sends a delete request.
+- A refusal counts only if it can show that the user is really logged in. Otherwise the route is listed as not tested.
+- Routes are found for Express, NestJS, Next.js (API routes, not pages), Flask, FastAPI, Django, Spring, Rails, Laravel, ASP.NET and Go, and from OpenAPI files. This reads the code as text, so unusual styles are missed. It names the places it noticed but could not follow. **Check the list against your own app.** For anything else, set up AI review or add routes by hand.
+- `checks_found` in the map is a hint, not proof that a check works.
+- Every route in the map that could not be tested is listed with the reason. That does not mean it is fine.
 
 ## How it protects you
 
@@ -36,9 +99,22 @@ Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, 
 
 ## Privacy
 
-No code is sent anywhere and there is no usage tracking. Package names and versions go to [osv.dev](https://osv.dev) and [deps.dev](https://deps.dev). Your requests also reach npm, PyPI or GitHub when you scan something hosted there, and cisa.gov for the list of flaws used in real attacks.
+There is no usage tracking, and no code is sent anywhere unless you set up AI review. Then parts of the code go to the service you chose, after keys and passwords are removed as far as they are recognised. Some may be missed. Files that normally hold secrets, such as `.env`, are never sent. If the search for secrets fails, your own code is not sent at all. Package names and versions go to [osv.dev](https://osv.dev) and [deps.dev](https://deps.dev). Your requests also reach npm, PyPI or GitHub when you scan something hosted there, and cisa.gov for the list of flaws used in real attacks.
+
+## Check a release file
+
+There is no release yet. When there is one, each file comes with a checksum and a signed record of how GitHub built it:
+
+```
+shasum -a 256 --ignore-missing -c checksums.txt
+gh attestation verify sqrt_VERSION_darwin_arm64.tar.gz --repo nguyentrucdn/sqrt
+```
+
+The signed record is the stronger check. Someone who could replace a file could also replace its checksum.
 
 ## Known limits
+
+- For npm and PyPI packages, the report also names unusual things about a release: it is very new, its publisher is new, its signed build record is gone, an install script has appeared, or its name is one letter away from a popular package. These are reasons to look, not proof.
 
 - deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one, so flaws found this way are marked LIKELY. For PyPI, it checks only the package itself and says **INCOMPLETE**.
 - Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed.
@@ -47,6 +123,8 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 - GitHub allows 60 anonymous requests an hour, which is enough for about 10 to 60 packages.
 - For a PyPI release with many wheels, up to 13 are read. The rest are named.
 - Signs of theft or hidden code can be avoided by a careful attacker, for example by splitting words or using another language.
+- Table rules are read from SQL files. Rules changed in the Supabase or Firebase website are not seen.
+- AI review does not look at installed packages, files over 2 MB, or text in files that hold secrets.
 - Git history is searched for secrets only in your own app. Installed packages, lock files, images and fonts are not searched for secrets, and archives are not opened.
 - These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
 - Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
@@ -56,10 +134,17 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 
 ```
 go vet ./... && go test -race ./...
+go test -tags apps ./test                 # two-user test on sample apps
 go test -tags engine ./packs              # tests the code rules, after setup
 go test -tags live ./test -parallel 4     # uses real services
 ```
 
-To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and scan with `--pack my-pack`.
+To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. To teach `sqrt access` a web framework, add `my-pack/framework.json`, as in [packs/express](packs/express/framework.json). To describe a new kind of attack, add `my-pack/paths.json`, as in [packs/paths](packs/paths/paths.json). No Go code is needed. See [packs/review](packs/review/playbooks) for examples.
+
+To measure a model on our samples:
+
+```
+SQRT_AI_ADDRESS=http://localhost:11434/v1 SQRT_AI_MODEL=qwen3.5:9b go test -tags ai ./test -run AIReview -v -timeout 2h
+```
 
 Design and plans are in [docs](docs/README.md). Licence: [MIT](LICENSE).

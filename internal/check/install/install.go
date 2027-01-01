@@ -312,6 +312,10 @@ func (c *scan) script(rel string, line int, dir, name, command string, scripts m
 			Evidence: name + " runs: " + suspect.Short(command), Why: "Install scripts run with your access before you use the package. Many good packages have them.",
 			Fix: "Read the script first, or install with scripts turned off (npm install --ignore-scripts).", Location: model.Location{File: rel, Line: line}})
 	}
+	c.runs(rel, line, name+" runs: "+suspect.Short(command))
+	if sends.MatchString(got.Commands) {
+		c.fact("uses-network", rel, line, "")
+	}
 	for _, s := range suspect.In(got.Commands) {
 		c.sign(s, rel, line, name+" runs: "+suspect.Short(command))
 	}
@@ -344,6 +348,10 @@ func (c *scan) judge(rel, body, how string, direct bool) {
 		return
 	}
 	c.judged[rel] = true
+	c.runs(rel, 0, how)
+	if n := network.FindStringIndex(body); n != nil {
+		c.fact("uses-network", rel, 1+strings.Count(body[:n[0]], "\n"), "")
+	}
 	signs := suspect.In(body)
 	for _, s := range signs {
 		c.sign(s, rel, s.Line, fmt.Sprintf("line %d, %s", s.Line, how))
@@ -363,9 +371,24 @@ func (c *scan) judge(rel, body, how string, direct bool) {
 	}
 }
 
+var sends = regexp.MustCompile(`\b(curl|wget|nc|ncat|scp|rsync|ftp|telnet)\s`)
+
+func (c *scan) runs(rel string, line int, how string) { c.fact("runs-at-install", rel, line, how) }
+
+func (c *scan) fact(kind, rel string, line int, detail string) {
+	if f, ok := c.out.(model.Facter); ok {
+		f.AddFact(model.Fact{Kind: kind, Detail: detail, Producer: "sqrt", Location: model.Location{File: rel, Line: line}})
+	}
+}
+
 func (c *scan) sign(s suspect.Sign, rel string, line int, evidence string) {
-	c.add(model.Finding{ID: "install-" + s.ID, Class: s.Class, Title: "While installing, it " + s.Title, Severity: model.High, Confidence: model.Likely,
-		Evidence: evidence, Why: s.Why, Fix: "Do not install it until you know why it does this.", Location: model.Location{File: rel, Line: line}})
+	f := model.Finding{ID: "install-" + s.ID, Class: s.Class, Title: "While installing, it " + s.Title, Severity: model.High, Confidence: model.Likely,
+		Evidence: evidence, Why: s.Why, Fix: "Do not install it until you know why it does this.", Location: model.Location{File: rel, Line: line}}
+	if s.Mild {
+		f.ID, f.Title, f.Severity = "install-names-keys", "A file that runs while installing mentions saved logins or settings", model.Low
+		f.Why, f.Fix = "It may only be a comment, a message, or a login file that download tools read.", "Read that line if you want to be sure."
+	}
+	c.add(f)
 }
 
 func (c *scan) add(f model.Finding) {
@@ -386,12 +409,62 @@ func (c *scan) python(rel, how string) {
 }
 
 var (
-	backendPath = regexp.MustCompile(`["']?backend-path["']?\s*=\s*\[([^\]]*)\]`)
+	backendPath = regexp.MustCompile(`["']?backend-path["']?\s*=\s*\[`)
 	backendName = regexp.MustCompile(`["']?build-backend["']?\s*=\s*["']([\w.]+)`)
-	requires    = regexp.MustCompile(`(?s)["']?\brequires["']?\s*=\s*\[(.*?)\]`)
+	requires    = regexp.MustCompile(`["']?\brequires["']?\s*=\s*\[`)
 	quoted      = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	pythonFile  = regexp.MustCompile(`["']([^"'\n]+\.py)["']`)
 )
+
+// pip never runs what these tools are told, so file names there are not build code.
+var styleTools = regexp.MustCompile(`^\s*\[+\s*(tool\.(ruff|black|isort|mypy|pyright|pytest|coverage|pylint|flake8|codespell|typos|bandit|towncrier|ty)|dependency-groups)\b[^\]"']*\]+\s*(#.*)?$`)
+
+// buildSettings returns the parts of pyproject.toml that can name build code.
+func buildSettings(text string) string {
+	if strings.Contains(text, `"""`) || strings.Contains(text, "'''") {
+		return text // a long text could hold a false heading
+	}
+	var out []string
+	skip := false
+	for _, l := range strings.Split(text, "\n") {
+		if heading.MatchString(l) {
+			skip = styleTools.MatchString(l)
+		}
+		if !skip {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var heading = regexp.MustCompile(`^\s*\[`)
+
+// listed returns the texts in a list, up to its closing bracket, without comments.
+func listed(s string) (out []string) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ']':
+			return out
+		case '#':
+			n := strings.IndexByte(s[i:], '\n')
+			if n < 0 {
+				return out
+			}
+			i += n
+		case '"', '\'':
+			end := i + 1
+			for end < len(s) && s[end] != s[i] {
+				if s[end] == '\\' && s[i] == '"' {
+					end++
+				}
+				end++
+			}
+			out = append(out, s[i+1:min(end, len(s))])
+			i = end
+		}
+	}
+	return out
+}
 
 // backend reads build code that a package brings itself.
 func (c *scan) backend(rel string) {
@@ -405,15 +478,13 @@ func (c *scan) backend(rel string) {
 			c.python(p, "run by pip, as named in "+rel)
 		}
 	}
-	for _, m := range pythonFile.FindAllStringSubmatch(text, -1) { // build hooks
+	for _, m := range pythonFile.FindAllStringSubmatch(buildSettings(text), -1) { // build hooks
 		try(path.Join(dir, m[1]))
 	}
 	if name := backendName.FindStringSubmatch(text); name != nil {
 		folders := []string{"."}
-		if m := backendPath.FindStringSubmatch(text); m != nil {
-			for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
-				folders = append(folders, q[1]+q[2])
-			}
+		if m := backendPath.FindStringIndex(text); m != nil {
+			folders = append(folders, listed(text[m[1]:])...)
 		}
 		for _, f := range folders {
 			module := path.Join(dir, f, strings.ReplaceAll(name[1], ".", "/"))
@@ -421,7 +492,7 @@ func (c *scan) backend(rel string) {
 			try(module + "/__init__.py")
 		}
 	}
-	if m := requires.FindStringSubmatchIndex(text); m != nil && strings.Contains(text[m[2]:m[3]], "://") {
+	if m := requires.FindStringIndex(text); m != nil && slices.ContainsFunc(listed(text[m[1]:]), func(s string) bool { return strings.Contains(s, "://") }) {
 		c.add(model.Finding{ID: "install-build-link", Class: "E2", Title: "Downloads its build tools from a link", Severity: model.High, Confidence: model.Confirmed,
 			Evidence: "build-system requires", Why: "pip downloads and runs whatever is at that address. It is not checked like a published package.",
 			Fix: "Do not install it until you have checked the link.", Location: model.Location{File: rel, Line: 1 + strings.Count(text[:m[0]], "\n")}})
@@ -480,6 +551,7 @@ func (c *scan) startup(rel string, line int, harmful bool) {
 	f := model.Finding{ID: "startup-file", Class: "E2", Title: "Runs code every time Python starts", Severity: model.Medium, Confidence: model.Confirmed,
 		Evidence: fmt.Sprintf("line %d", line), Why: "This code runs even if you never use the package. Attackers use it to stay hidden.",
 		Fix: "Read the file before installing.", Location: model.Location{File: rel, Line: line}}
+	c.runs(rel, line, "run whenever Python starts")
 	if harmful {
 		f.Severity = model.High
 	} else if c.mode == model.Own {

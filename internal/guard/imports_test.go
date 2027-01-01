@@ -16,6 +16,9 @@ func TestOnlyGuardUsesNetwork(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir // samples, never built into the program
+		}
 		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") ||
 			strings.HasPrefix(filepath.ToSlash(p), "../../internal/guard/") {
 			return nil

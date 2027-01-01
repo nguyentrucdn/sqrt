@@ -28,7 +28,7 @@ var (
 
 const (
 	maxDownload = 300 << 20
-	runTimeout  = 5 * time.Minute
+	runTimeout  = 10 * time.Minute
 )
 
 var maxOutput = 50 << 20 // bytes kept from each of stdout and stderr
@@ -37,6 +37,7 @@ var maxOutput = 50 << 20 // bytes kept from each of stdout and stderr
 type Manager struct {
 	Dir   string
 	Guard *guard.Guard
+	Env   []string // more settings for the engine, such as where its data is
 }
 
 // Output is what a program produced. A non-zero exit code is not an error.
@@ -48,6 +49,7 @@ type Output struct {
 // Options changes how an engine runs.
 type Options struct {
 	Git bool // let the engine find git
+	env []string
 }
 
 func (m Manager) path(p Pin) string { return filepath.Join(m.Dir, p.Name, p.Version, p.Name) }
@@ -154,6 +156,7 @@ func (m Manager) RunWith(ctx context.Context, o Options, p Pin, workdir string, 
 	if err := verify(m.path(p), p.Name, p.SHA256); err != nil {
 		return Output{}, err
 	}
+	o.env = m.Env
 	return execute(ctx, o, p.Name, m.path(p), workdir, args)
 }
 
@@ -198,6 +201,7 @@ func execute(ctx context.Context, o Options, name, program, workdir string, args
 		return Output{}, err
 	}
 	env := []string{"PATH=" + path, "HOME=" + home, "TMPDIR=" + home}
+	env = append(env, o.env...)
 	if o.Git {
 		if err := os.Symlink(gitPath(), filepath.Join(path, "git")); err != nil {
 			return Output{}, err

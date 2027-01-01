@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,26 +17,35 @@ import (
 	"strings"
 	"syscall"
 
+	"sqrt/internal/ai"
 	"sqrt/internal/check/agentfiles"
 	"sqrt/internal/check/code"
+	"sqrt/internal/check/dbrules"
 	"sqrt/internal/check/deps"
 	"sqrt/internal/check/install"
 	"sqrt/internal/check/pipelines"
 	"sqrt/internal/check/secrets"
+	"sqrt/internal/check/signals"
 	"sqrt/internal/check/sourcematch"
+	"sqrt/internal/check/steer"
 	"sqrt/internal/core"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
 	"sqrt/internal/model"
 	"sqrt/internal/report"
 	"sqrt/internal/source"
+	"sqrt/packs"
 )
 
-const version = "0.1.0-dev"
+// version is set by the release build.
+var version = "0.1.0-dev"
 
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
+  sqrt access <folder> --url URL test whether users of your running app can see each other's data
   sqrt setup                     install the scanning engines
+  sqrt setup --offline           download lists of known flaws (about 320 MB), to scan without internet
+  sqrt setup --ai SERVICE        let an AI review code too (optional)
   sqrt version                   show the version
 
 Targets:
@@ -47,9 +57,28 @@ Targets:
 Options:
   --mode own|vet           your own app, or one you may use (default: own for folders, vet for the rest)
   --fail-on LEVEL          exit with 1 at low, medium, high or critical (default: high)
-  --format text|json       output format (default: text)
+  --format FORMAT          text, json, html (for a browser) or sarif (for GitHub code scanning)
   --output FILE            write the report to a file
-  --pack FOLDER            also use the rules in FOLDER/rules/*.yml (can be repeated)
+  --pack FOLDER            also use the rules and playbooks in FOLDER (can be repeated)
+  --offline                do not use the internet. Only for folders, after sqrt setup --offline
+  --ai on|off              use or skip AI review (default: on once set up, after asking)
+  --ai-tokens N            limit for AI review in one scan (default: 300000)
+
+Access test (your own app, running on this computer):
+  --url URL                its address, such as http://localhost:3000. Without it, only the map is made
+  --refresh                look for new routes and add them to sqrt-access.json
+  --allow-writes           also test changes. Use a test database
+
+  Two ordinary test users are needed, in environment variables. For each of A and B, set
+  SQRT_A_TOKEN, or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD.
+  SQRT_ADMIN_... is optional and makes the test of admin pages more certain.
+
+AI services, for setup:
+  --ai anthropic           Claude, with the key in ANTHROPIC_API_KEY
+  --ai ADDRESS             a service with OpenAI's format, such as http://localhost:11434/v1
+  --ai off                 forget the AI settings
+  --model NAME             the model to use (default for anthropic: claude-opus-5-6)
+  --key-env NAME           the environment variable that holds the key
 
 Exit codes: 0 below the --fail-on level, 1 at or above it, 2 failed or incomplete.
 `
@@ -60,7 +89,7 @@ When you scan, package names and versions are sent to:
   osv.dev      to look up known flaws
   deps.dev     to list a package's dependencies
   npm, PyPI or GitHub, when you scan something hosted there
-The list of flaws used in real attacks comes from cisa.gov. No code is sent anywhere.
+The list of flaws used in real attacks comes from cisa.gov. No code is sent anywhere, unless you set up AI review.
 
 `
 
@@ -76,6 +105,11 @@ type app struct {
 	code    func(packs []string) core.Check // the check that takes extra rule packs
 	guard   *guard.Guard
 	install func(context.Context, engine.Pin) error
+	stdin   io.Reader
+	talks   bool   // a person can answer questions
+	aiFile  string // AI settings; empty for none
+	data    deps.Data
+	offline func() map[string]core.Check // checks that replace those which need the internet
 }
 
 func main() {
@@ -91,7 +125,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "sqrt:", err)
 		return exitFailed
 	}
+	conf, err := os.UserConfigDir()
+	if err != nil {
+		fmt.Fprintln(stderr, "sqrt:", err)
+		return exitFailed
+	}
 	g := guard.New()
+	data := deps.Data{Dir: filepath.Join(cache, "sqrt", "offline")}
 	m := engine.Manager{Dir: filepath.Join(cache, "sqrt", "engines"), Guard: g}
 	a := app{
 		sources: source.Default(),
@@ -102,10 +142,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			"install behaviour": install.Check{},
 			"AI tool files":     agentfiles.Check{},
 			"package source":    sourcematch.New(g),
+			"release signals":   signals.New(g),
+			"database rules":    dbrules.Check{},
+			"text for AI tools": steer.Check{},
 		},
 		code:    func(packs []string) core.Check { return code.Check{Engine: m, Packs: packs} },
 		guard:   g,
 		install: m.Install,
+		stdin:   os.Stdin,
+		talks:   isTerminal(os.Stdin) && isTerminal(os.Stderr),
+		aiFile:  filepath.Join(conf, "sqrt", "ai.json"),
+		data:    data,
+		offline: func() map[string]core.Check {
+			local := m
+			local.Env = data.Env()
+			return map[string]core.Check{"dependencies": deps.New(local, g).WithData(data), "package source": nil, "release signals": nil}
+		},
 	}
 	return a.run(ctx, args, stdout, stderr)
 }
@@ -119,9 +171,11 @@ func (a app) run(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	code := exitOK
 	switch command {
 	case "scan":
-		code, err = a.scan(ctx, args, stdout)
+		code, err = a.scan(ctx, args, stdout, stderr)
+	case "access":
+		code, err = a.access(ctx, args, stdout, stderr)
 	case "setup":
-		err = a.setup(ctx, stdout)
+		err = a.setup(ctx, args, stdout)
 	case "version", "--version":
 		fmt.Fprintln(stdout, "sqrt", version)
 	case "help", "--help", "-h":
@@ -148,18 +202,33 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 type options struct {
-	target, mode, failOn, format, output string
-	packs                                []string
+	target, mode, failOn, format, output, ai, url string
+
+	refresh, writes bool
+	offline         bool
+	tokens          int
+	packs           []string
 }
 
-func parseScan(args []string) (options, error) {
+func parseScan(args []string) (options, error) { return parse("scan", args) }
+
+func parse(command string, args []string) (options, error) {
 	var o options
-	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&o.mode, "mode", "", "")
+	if command == "access" {
+		fs.StringVar(&o.url, "url", "", "")
+		fs.BoolVar(&o.refresh, "refresh", false, "")
+		fs.BoolVar(&o.writes, "allow-writes", false, "")
+	} else {
+		fs.StringVar(&o.mode, "mode", "", "")
+		fs.BoolVar(&o.offline, "offline", false, "")
+	}
 	fs.StringVar(&o.failOn, "fail-on", "high", "")
 	fs.StringVar(&o.format, "format", "text", "")
 	fs.StringVar(&o.output, "output", "", "")
+	fs.StringVar(&o.ai, "ai", "", "")
+	fs.IntVar(&o.tokens, "ai-tokens", ai.DefaultTokens, "")
 	fs.Func("pack", "", func(s string) error { o.packs = append(o.packs, s); return nil })
 	var targets []string
 	for len(args) > 0 { // flag stops at the first target, so continue after it
@@ -173,7 +242,7 @@ func parseScan(args []string) (options, error) {
 		}
 	}
 	if len(targets) != 1 {
-		return o, usageError("give one target to scan")
+		return o, usageError("give one target")
 	}
 	o.target = targets[0]
 	for _, c := range []struct {
@@ -182,16 +251,20 @@ func parseScan(args []string) (options, error) {
 	}{
 		{"mode", o.mode, []string{"", "own", "vet"}},
 		{"fail-on", o.failOn, []string{"low", "medium", "high", "critical"}},
-		{"format", o.format, []string{"text", "json"}},
+		{"format", o.format, []string{"text", "json", "html", "sarif"}},
+		{"ai", o.ai, []string{"", "on", "off"}},
 	} {
 		if !slices.Contains(c.allowed, c.value) {
 			return o, usageError(fmt.Sprintf("--%s cannot be %q", c.name, c.value))
 		}
 	}
+	if o.tokens < ai.MinTokens {
+		return o, usageError(fmt.Sprintf("--ai-tokens must be at least %d", ai.MinTokens))
+	}
 	return o, nil
 }
 
-func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code int, err error) {
+func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) (code int, err error) {
 	o, err := parseScan(args)
 	if err != nil {
 		return exitFailed, err
@@ -200,7 +273,17 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	if err != nil {
 		return exitFailed, err
 	}
-	s, err := src.Acquire(ctx, o.target, a.guard)
+	g := a.guard
+	if o.offline {
+		if _, ok := src.(source.Folder); !ok {
+			return exitFailed, usageError("--offline works only for a folder on this computer")
+		}
+		if _, err := a.data.Age(); err != nil {
+			return exitFailed, err
+		}
+		g = guard.Offline()
+	}
+	s, err := src.Acquire(ctx, o.target, g)
 	if err != nil {
 		return exitFailed, err
 	}
@@ -211,14 +294,39 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	}
 	checks := map[string]core.Check{}
 	maps.Copy(checks, a.checks)
+	if o.offline {
+		for name, c := range a.offline() {
+			if checks[name] = c; c == nil {
+				delete(checks, name)
+			}
+		}
+	}
 	if a.code != nil {
 		checks["code flaws"] = a.code(o.packs)
 	}
-	r := core.Scan(ctx, s, mode, checks)
+	reviewer, modelName, err := a.reviewer(ctx, o, s, mode, stderr)
+	if err != nil {
+		return exitFailed, err
+	}
+	r := core.Scan(ctx, s, mode, checks, reviewer)
 	if ctx.Err() != nil {
 		return exitFailed, errors.New("stopped")
 	}
+	rules, err := core.PathRules(packs.Builtin, outside(s.Root, o.packs))
+	if err != nil { // a faulty pack must not take our own rules away
+		r.Coverage = append(r.Coverage, model.Coverage{Part: "attack paths", Status: model.Skipped, Detail: err.Error()})
+		if rules, err = core.PathRules(packs.Builtin, nil); err != nil {
+			return exitFailed, err
+		}
+	}
+	core.Connect(&r, rules)
 	r.Tools = map[string]string{"sqrt": version}
+	for _, p := range o.packs {
+		r.Tools["pack "+filepath.Base(filepath.Clean(p))] = packVersion(p)
+	}
+	if modelName != "" {
+		r.Tools["AI model"] = modelName
+	}
 	if pins, err := engine.All(runtime.GOOS, runtime.GOARCH); err == nil {
 		for _, p := range pins {
 			r.Tools[p.Name] = p.Version
@@ -230,10 +338,23 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	return exitCode(r, model.Level(strings.ToUpper(o.failOn))), nil
 }
 
+// outside drops packs that belong to the target. The code check reports those.
+func outside(root string, dirs []string) []string {
+	return slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return inside(root, d) })
+}
+
+func packVersion(dir string) string {
+	var p struct{ Version string }
+	if b, err := os.ReadFile(filepath.Join(dir, "pack.json")); err != nil || json.Unmarshal(b, &p) != nil || p.Version == "" {
+		return "without a version"
+	}
+	return p.Version
+}
+
 func write(r model.ScanResult, o options, stdout io.Writer) error {
-	render := report.Terminal
-	if o.format == "json" {
-		render = report.JSON
+	render := map[string]func(io.Writer, model.ScanResult) error{"json": report.JSON, "html": report.HTML, "sarif": report.SARIF}[o.format]
+	if render == nil {
+		render = report.Terminal
 	}
 	if o.output == "" {
 		return render(stdout, r)
@@ -255,7 +376,10 @@ func exitCode(r model.ScanResult, failOn model.Level) int {
 	return exitOK
 }
 
-func (a app) setup(ctx context.Context, stdout io.Writer) error {
+func (a app) setup(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return a.setupAI(ctx, args, stdout)
+	}
 	pins, err := engine.All(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err

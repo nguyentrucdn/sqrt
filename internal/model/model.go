@@ -53,7 +53,7 @@ const (
 )
 
 // SchemaVersion is the version of the JSON result format.
-const SchemaVersion = "1.0"
+const SchemaVersion = "1.1"
 
 // Target is what the user asked to scan.
 type Target struct {
@@ -92,6 +92,38 @@ type Finding struct {
 	Location       Location   `json:"location"`
 	KnownExploited bool       `json:"known_exploited"`
 	Malicious      bool       `json:"malicious"`
+	// Experimental is set by the core: this class has not passed the tests for a core class yet.
+	Experimental bool `json:"experimental,omitempty"`
+}
+
+// CoreClasses are the classes in docs/roadmap.md that are tested with vulnerable and fixed samples.
+// The tests are listed in test/classes_live_test.go.
+var CoreClasses = []string{"A1", "A2", "A3", "A9", "A10", "B1", "B2", "B3", "B5", "B6", "B7", "D1", "E1", "E2", "E3", "E5", "F1", "F2", "F3", "I4", "L1", "L2"}
+
+// Fact is something observed, without a judgement. Path rules join facts and findings.
+type Fact struct {
+	Kind     string   `json:"kind"`
+	Detail   string   `json:"detail,omitempty"`
+	Producer string   `json:"producer"`
+	Location Location `json:"location"`
+}
+
+// Path is a way in which findings and facts can join into one attack.
+type Path struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Confidence Confidence `json:"confidence"` // that of the weakest step
+	Critical   bool       `json:"critical,omitempty"`
+	Pack       string     `json:"pack,omitempty"` // empty for ours
+	Steps      []Step     `json:"steps"`
+}
+
+// Step is one part of a path.
+type Step struct {
+	Text       string     `json:"text"`
+	From       string     `json:"from"` // the finding's ID, or fact:KIND
+	Confidence Confidence `json:"confidence"`
+	Location   Location   `json:"location"`
 }
 
 // Coverage records what a part of the scan did or could not do.
@@ -108,11 +140,16 @@ type ScanResult struct {
 	Target        Target            `json:"target"`
 	Mode          Mode              `json:"mode"`
 	Findings      []Finding         `json:"findings"`
+	Facts         []Fact            `json:"facts,omitempty"`
+	Paths         []Path            `json:"paths,omitempty"`
 	Coverage      []Coverage        `json:"coverage"`
 	Rating        Level             `json:"rating"`
 	Incomplete    bool              `json:"incomplete"`
 	Ignored       int               `json:"ignored"`
 	Tools         map[string]string `json:"tools"`
+	// Hidden holds places with a secret that the project chose to ignore. They are
+	// not shown, but must not be sent anywhere either.
+	Hidden []Location `json:"-"`
 }
 
 // Sink receives results. Parts can add to it but never remove from it.
@@ -121,3 +158,13 @@ type Sink interface {
 	AddCoverage(Coverage)
 	AddIgnored(n int)
 }
+
+// Facter is a sink that also takes facts.
+type Facter interface{ AddFact(Fact) }
+
+// Hider is a sink that also remembers places which must not leave this computer.
+type Hider interface{ AddHidden(Location) }
+
+// Withdrawn is the part of the coverage that names what the AI took back. Every report
+// shows all of it, because a clever target could have talked the AI out of it.
+const Withdrawn = "withdrawn by the AI after a second look"

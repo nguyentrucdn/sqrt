@@ -1,0 +1,78 @@
+{
+  "name": "laravel",
+  "files": "\\.php$",
+  "needs": "Illuminate\\\\|Route::",
+  "routes": [
+    {
+      "pattern": "(?:Route::|->)(?P<method>get|post|put|patch|delete)\\(\\s*['\"](?P<path>[^'\"]*)['\"]\\s*,\\s*(?:\\[\\s*\\\\?(?:\\w+\\\\)*(?P<controller>\\w+)::class\\s*,\\s*['\"](?P<handler>\\w+)['\"])?"
+    },
+    {
+      "pattern": "Route::(?:api)?[rR]esource\\(\\s*['\"](?P<path>[^'\"]*)['\"]\\s*,\\s*\\\\?(?:\\w+\\\\)*(?P<controller>\\w+)::class",
+      "expand": [
+        {
+          "method": "GET",
+          "path": "",
+          "handler": "index"
+        },
+        {
+          "method": "POST",
+          "path": "",
+          "handler": "store"
+        },
+        {
+          "method": "GET",
+          "path": "/{id}",
+          "handler": "show"
+        },
+        {
+          "method": "PUT",
+          "path": "/{id}",
+          "handler": "update"
+        },
+        {
+          "method": "DELETE",
+          "path": "/{id}",
+          "handler": "destroy"
+        }
+      ]
+    }
+  ],
+  "parameter": "\\{(\\w+)(?::\\w+)?\\??\\}",
+  "handler": "function\\s+NAME\\b",
+  "handler_file": "CONTROLLER.php",
+  "before": 0,
+  "after": 15,
+  "checks": {
+    "login": [
+      "middleware\\(\\s*\\[?\\s*['\"]auth",
+      "Auth::check\\(|auth\\(\\)->check\\("
+    ],
+    "admin": [
+      "(?i)middleware\\([^)]*(?:admin|role:|can:)"
+    ],
+    "owner": [
+      "\\$this->authorize\\(|Gate::(?:authorize|allows|denies)\\(",
+      "(?i)(?:auth\\(\\)|Auth::|request->)(?:user\\(\\)|id\\(\\))(?:->\\w+\\(\\)->|\\s*[!=]==?)",
+      "(?i)(?:user_id|owner_id)['\\\"]?\\s*(?:,|=>|[!=]==?)\\s*(?:auth\\(\\)|Auth::|\\$request->user)"
+    ]
+  },
+  "file_checks": {
+    "login": [
+      "(?s)Route::(?:\\w+\\((?:[^()]|\\([^()]*\\))*\\)\\s*->\\s*)*?middleware\\(\\s*\\[?[^)]*?['\"]auth[^)]*\\)(?:\\s*->\\s*\\w+\\((?:[^()]|\\([^()]*\\))*\\))*?\\s*->\\s*group\\(",
+      "(?s)Route::group\\(\\s*\\[[^;{]*?['\"]middleware['\"]\\s*=>\\s*\\[?\\s*['\"]auth[^;{]*?\\bfunction\\s*\\(\\)\\s*(?:use\\s*\\([^)]*\\)\\s*)?\\{"
+    ],
+    "admin": [
+      "(?s)Route::(?:\\w+\\((?:[^()]|\\([^()]*\\))*\\)\\s*->\\s*)*?middleware\\(\\s*\\[?[^)]*?['\"](?:admin|role:admin|can:)[^)]*\\)(?:\\s*->\\s*\\w+\\((?:[^()]|\\([^()]*\\))*\\))*?\\s*->\\s*group\\("
+    ]
+  },
+  "app_checks": {},
+  "comments": "c",
+  "groups": [
+    {
+      "pattern": "(?s)Route::(?:\\w+\\((?:[^()]|\\([^()]*\\))*\\)\\s*->\\s*)*?prefix\\(\\s*['\"](?P<path>[^'\"]*)['\"]\\s*\\)(?:\\s*->\\s*\\w+\\((?:[^()]|\\([^()]*\\))*\\))*?\\s*->\\s*group\\("
+    },
+    {
+      "pattern": "(?s)Route::group\\(\\s*\\[[^;{]*?['\"]prefix['\"]\\s*=>\\s*['\"](?P<path>[^'\"]*)['\"][^;{]*?\\bfunction\\s*\\(\\)\\s*(?:use\\s*\\([^)]*\\)\\s*)?\\{"
+    }
+  ]
+}

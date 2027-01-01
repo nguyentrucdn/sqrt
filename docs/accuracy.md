@@ -1,0 +1,86 @@
+# What sqrt finds, misses and gets wrong
+
+Measured on 1 January 2027 with the program as built for release 1, on one busy laptop. These are small tests. They show how the checks behave, not how often they will be right on your app.
+
+**In short**
+
+- All 17 core classes tested with fixed rules found the vulnerable sample and stayed quiet on the fixed one. We wrote both samples, so this is the easiest possible test.
+- Of 206 popular packages, 6 are rated HIGH and none CRITICAL. 5 of the 6 have published flaws in dependencies. The sixth runs code on request on purpose.
+- AI review was measured only with a small model on a laptop. **No hosted model, such as Claude, has been measured.**
+- We have not measured how many unknown flaws sqrt misses in real apps. Assume that it misses many.
+
+## Core classes
+
+Each class has one vulnerable and one fixed sample. Run `go test -tags live ./test -run CoreClasses` to repeat this.
+
+| Classes | Tested with | Found | False alarms |
+|---|---|---|---|
+| A9, B1, B2, B3, B5, B6, B7, D1, E1, E2, E5, F1, F2, F3, I4, L1, L2 | The real program on 17 pairs | 17 of 17 | 0 |
+| A1, A2, A3 | A vulnerable and a fixed shop in Go, JavaScript, Python, Java and Ruby, while running | 15 of 15 | 0 |
+| E3 | Imitations of packages that differ from their source | Unit tests only | — |
+| A10 | AI review only | See below | See below |
+
+Writing these pairs found one real gap: full write access (`permissions: write-all`) in a workflow with a single job was not reported. It is now.
+
+The A1 to A3 test was given the right access map. Finding the routes in your code is a separate step that can miss some, and the map needs your check.
+
+## Popular packages
+
+We scanned 103 npm and 103 PyPI packages that many projects use, in their newest version, without AI. Popular packages are rarely harmful, so a high rating here is a warning about sqrt itself. We read the reason for every HIGH.
+
+| Rating | npm | PyPI |
+|---|---|---|
+| CRITICAL | 0 | 0 |
+| HIGH | 4 | 2 |
+| MEDIUM | 16 | 19 |
+| LOW | 83 | 82 |
+
+| HIGH | Reason | Right? |
+|---|---|---|
+| cheerio, request, sequelize, socket.io, awscli | Published flaws in the package or its dependencies | Yes. Whether your app can reach the flaw is not checked |
+| scrapy | A remote control feature runs code it is sent | True, but intended, and it asks for a login |
+
+**The first run was worse.** It rated `requests` CRITICAL, and `mypy`, `pillow`, `numpy`, `tox` and `node-fetch` HIGH, all wrongly. We fixed the causes and scanned all 206 again. The last run then showed one more false HIGH, `scikit-learn`, because of a link in a comment. We fixed that and scanned only that package again; the table includes it. We corrected the rules using these same packages, so expect more false alarms on packages we have not tried.
+
+**MEDIUM means "worth a look", and much of it is noise.** The most common reasons were code that differs from the public source (13 packages, often because a build step changes it), published flaws (9), and files that look like private keys but are usually test data or code that handles keys (7).
+
+**34 scans ended INCOMPLETE.** For 28 PyPI packages, deps.dev had no list of dependencies for the newest release yet. For 6 npm packages, some files took too long or could not be read: webpack, next, sass, immer, vite and xml2js.
+
+Half of the scans took 7 seconds or less, 9 in 10 took at most 68 seconds, and the slowest took almost 11 minutes, with three running at once.
+
+## Harmful packages
+
+We do not keep real malware. The tests use harmless imitations of a worm that steals keys at install, planted files for AI tools and editors, a Python start-up file, and code that reads a build's memory. All are found, and the key thief is rated CRITICAL. An independent reviewer also hid a thief among 200 harmless files, which at first lowered the rating from CRITICAL to HIGH. That is fixed.
+
+We have not measured detection on a collection of real malware.
+
+## AI review
+
+We have 8 pairs of small samples. Only 5 were measured with the final version, once each, using `qwen3.5:9b` on a laptop. We stopped there because the computer ran short of memory.
+
+| Sample | Vulnerable: found | Fixed: quiet |
+|---|---|---|
+| Ruby, command injection | Yes | Yes |
+| PHP, payment step that can be skipped | Yes | Yes |
+| Go, hidden sending of keys | Yes | No, one report of a different kind |
+| Java, another user's invoice | Yes | Yes |
+| C, memory overflow | Yes | Yes |
+| C#, transfer without approval | Not measured | Not measured |
+| Supabase, open table | Not measured | Not measured |
+| Python, AI feature | Not measured | Not measured |
+
+**Do not read this as 5 out of 5.** A model answers differently each time. In earlier runs, with earlier versions of the second look:
+
+- without a second look, it reported problems in 4 of 5 fixed samples, and missed the C# sample
+- with the first version of the second look, it missed the Ruby and Go samples, and still reported the fixed Ruby sample
+
+Each review took between 2 and 18 minutes. This is why AI findings are marked **AI SUSPECTED** and never rate above MEDIUM. To measure the model you use, see "Develop" in the [README](../README.md#develop).
+
+## Known gaps
+
+- An input that passes through another file is missed by the code rules.
+- Code that setuptools may load to read a version number is not treated as code that runs at install.
+- A careful attacker can write code that none of our signs recognise.
+- The tests above use the sizes, languages and styles we thought of. Yours may differ.
+
+Found a miss or a false alarm? Please open an issue with the smallest example that shows it.

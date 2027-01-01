@@ -100,6 +100,7 @@ func TestLevels(t *testing.T) {
 		{model.Own, "github-pat", "/target/a.py", model.High}, {model.Own, "generic-api-key", "/target/a.py", model.Medium},
 		{model.Own, "github-pat", "/target/test/a.py", model.Low}, {model.Vet, "github-pat", "/target/a.py", model.Medium},
 		{model.Vet, "github-pat", "/target/docs/a.md", model.Low},
+		{model.Vet, "generic-api-key", "/target/a.py", model.Low}, {model.Own, "generic-api-key", "/target/a.py", model.Medium},
 	} {
 		ls := []leak{found(tt.rule, tt.file)}
 		out, _ := run(t, tt.mode, false, ls, ls)

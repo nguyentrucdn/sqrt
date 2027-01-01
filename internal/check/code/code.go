@@ -161,7 +161,17 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 			out.AddIgnored(1)
 			continue
 		}
-		out.AddFinding(finding(r))
+		f := finding(r)
+		// In a published library, a value called "request" is often not outside input but the
+		// library's own subject, as in a package that makes web requests.
+		if f.Class == "B7" && (s.Target.Kind == "npm" || s.Target.Kind == "pypi") && f.Severity == model.High {
+			f.Severity = model.Medium
+			f.Why += " In a library this can be its normal job."
+		}
+		if len(extra) > 0 && !ourRules()[f.ID] {
+			f.Producer = "opengrep, with a rule from an added pack"
+		}
+		out.AddFinding(f)
 	}
 
 	// The engine may leave files out without an error, so compare with our own list.
@@ -332,7 +342,21 @@ func (c Check) extra(root string) (dirs []string, err error) {
 		yml, _ := filepath.Glob(filepath.Join(dir, "*.yml"))
 		yaml, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
 		if len(yml)+len(yaml) == 0 {
+			if books, _ := filepath.Glob(filepath.Join(real, "playbooks", "*.md")); len(books) > 0 {
+				continue // only for AI review
+			}
 			return nil, fmt.Errorf("rule pack %s has no rules/*.yml files", p)
+		}
+		for _, f := range append(yml, yaml...) {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				return nil, fmt.Errorf("rule pack: %w", err)
+			}
+			for _, m := range ruleID.FindAllSubmatch(b, -1) {
+				if ourRules()[string(m[1])] { // its findings would look like ours
+					return nil, fmt.Errorf("rule pack %s uses the ID of one of our rules: %s", p, m[1])
+				}
+			}
 		}
 		dirs = append(dirs, dir)
 	}
@@ -346,6 +370,7 @@ func (c Check) scan(ctx context.Context, root string, rules []string, strict boo
 		return r, err
 	}
 	args := []string{"scan", "--json", "--taint-intrafile", "--disable-nosem", "--no-git-ignore", "--max-target-bytes", "0",
+		"--timeout", "20", // seconds for each rule and file; the usual 5 is too short on a busy computer
 		"--verbose", "--no-exclude-minified-files", "--exclude", "node_modules", "--exclude", "site-packages"}
 	if strict {
 		args = append(args, "--x-ignore-semgrepignore-files")
