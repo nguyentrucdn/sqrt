@@ -1,0 +1,20 @@
+# Scanner documentation
+
+An open-source security scanner for two jobs: **scan your own app**, and **check an app before you use it**. Nothing is built yet.
+
+| Read this | To learn |
+|---|---|
+| [design/release-1.md](design/release-1.md) | What release 1 does and how it behaves (approved) |
+| [design/architecture.md](design/architecture.md) | How the parts fit together and how to extend them |
+| [roadmap.md](roadmap.md) | Every exploit class and the release that covers it |
+| [plans/release-1.md](plans/release-1.md) | The seven milestones of release 1 |
+| [plans/milestone-1-first-scan.md](plans/milestone-1-first-scan.md) | Detailed build steps for the first milestone |
+
+**Research behind the design**
+
+| Report | Topic |
+|---|---|
+| [breach-trends.md](research/breach-trends.md) | Recent breaches and what scanners can catch |
+| [ai-powered-attacks.md](research/ai-powered-attacks.md) | Attacks carried out with AI |
+| [bank-hacks.md](research/bank-hacks.md) | Recent attacks on banks |
+| [language-comparison.md](research/language-comparison.md) | Why the scanner uses Go |
