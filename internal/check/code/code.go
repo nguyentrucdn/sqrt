@@ -139,9 +139,11 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 	unread := slices.DeleteFunc(slices.Clone(v.files), func(p string) bool { return read[p] })
 	complete := true
-	var partly []string
+	var partly, slow []string
 	for _, e := range all.Errors {
 		switch {
+		case string(e.Type) == `"Timeout"` && e.Path != "": // one for each rule
+			slow = append(slow, path.Clean(e.Path))
 		case bytes.Contains(e.Type, []byte(`"PartialParsing"`)):
 			partly = append(partly, path.Clean(e.Path))
 		case e.Path != "" && place.IsExample(e.Path):
@@ -149,6 +151,15 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		default:
 			complete = false
 			fail(errors.New(strings.TrimPrefix(e.Path+": "+e.Message, ": ")))
+		}
+	}
+	slices.Sort(slow)
+	for _, p := range slices.Compact(slow) {
+		if detail := "took too long to check: " + p; place.IsExample(p) {
+			note("%s", detail)
+		} else {
+			complete = false
+			fail(errors.New(detail))
 		}
 	}
 	if len(partly) > 0 {

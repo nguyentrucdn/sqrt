@@ -1,6 +1,6 @@
 # Secrets, Pipelines and Code Rules Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** `sqrt scan` also finds leaked secrets, unsafe GitHub Actions and risky JavaScript, TypeScript and Python code, and checks npm releases too new for deps.dev.
 
@@ -48,8 +48,8 @@
 
 **Produces:** `Pin{Name, Version, URL, SHA256, Member, BinarySHA256 string}`; `func All(goos, goarch string) ([]Pin, error)`; `Manager.RunWith(ctx, Options{Git bool}, pin, workdir, args...)`.
 
-- [ ] Failing tests: an engine inside a `.tar.gz` is verified, unpacked and verified again; a wrong archive or program checksum installs nothing; `All` returns four pins on each supported platform; with `Git: true` the engine finds `git` and nothing else, and git's user and system settings are off; `setup` installs all four and lists each with its size.
-- [ ] Implement, run `go test ./internal/engine ./cmd/sqrt`, commit `feat: pin gitleaks, zizmor and opengrep`.
+- [x] Failing tests: an engine inside a `.tar.gz` is verified, unpacked and verified again; a wrong archive or program checksum installs nothing; `All` returns four pins on each supported platform; with `Git: true` the engine finds `git` and nothing else, and git's user and system settings are off; `setup` installs all four and lists each with its size.
+- [x] Implement, run `go test ./internal/engine ./cmd/sqrt`, commit `feat: pin gitleaks, zizmor and opengrep`.
 
 ### Task 2: Run checks together and group results
 
@@ -57,8 +57,8 @@
 
 **Produces:** `func place.IsExample(path string) bool`, true for paths with a part named `test`, `tests`, `__tests__`, `spec`, `example(s)`, `fixtures`, `testdata`, `docs`, `demo`, `mock(s)` or `sample(s)`, or a file named like `x.test.js`, `x_test.py` or `test_x.py`.
 
-- [ ] Failing tests: two checks that wait for each other both finish; results are the same in any finishing order; findings with the same ID, title, severity and confidence print once with up to 3 places and `and N more places`; a single HIGH is printed before 200 grouped MEDIUM findings.
-- [ ] Implement, run tests with `-race`, commit `feat: run checks together and group findings`.
+- [x] Failing tests: two checks that wait for each other both finish; results are the same in any finishing order; findings with the same ID, title, severity and confidence print once with up to 3 places and `and N more places`; a single HIGH is printed before 200 grouped MEDIUM findings.
+- [x] Implement, run tests with `-race`, commit `feat: run checks together and group findings`.
 
 ### Task 3: Secrets
 
@@ -66,9 +66,9 @@
 
 **Rules:** class `D1`, confidence `LIKELY`. `own`: HIGH, or MEDIUM for `generic-api-key`. `vet`: MEDIUM at most, as someone else's leaked key harms them more than you. Example paths: LOW. Evidence is the rule's description, never the match.
 
-- [ ] Failing tests: the flags above are passed; results map to the levels above; a result whose `Secret` or `Match` is not `REDACTED` is dropped from output and reported as a failure; the coverage detail says `node_modules`, lock files and images are not searched; an engine failure is `failed`, required.
-- [ ] Failing tests for history, `own` mode with a `.git` folder only: clone bare into a temporary folder, scan it, and report secrets no longer in the current files with the short commit ID. A hostile `.git/config` runs nothing. A missing `git` is `skipped`, not required. `vet` adds the note `git history was not searched`.
-- [ ] Implement, commit `feat: find leaked secrets`.
+- [x] Failing tests: the flags above are passed; results map to the levels above; a result whose `Secret` or `Match` is not `REDACTED` is dropped from output and reported as a failure; the coverage detail says `node_modules`, lock files and images are not searched; an engine failure is `failed`, required.
+- [x] Failing tests for history, `own` mode with a `.git` folder only: clone bare into a temporary folder, scan it, and report secrets no longer in the current files with the short commit ID. A hostile `.git/config` runs nothing. A missing `git` is `skipped`, not required. `vet` adds the note `git history was not searched`.
+- [x] Implement, commit `feat: find leaked secrets`.
 
 ### Task 4: Build pipelines
 
@@ -78,29 +78,29 @@
 
 **Rules:** severity follows zizmor, except E5 is at most MEDIUM, and everything in `vet` mode is at most MEDIUM. `High` confidence is CONFIRMED, otherwise LIKELY. `Informational` and `Unknown` are LOW.
 
-- [ ] Failing tests: the flags above; results marked `ignored` are kept in `vet`, and counted as ignored in `own`; a workflow without a `completed` line gives `could not read <path>`, required; no workflows gives `completed` with `no GitHub Actions found` and does not run the engine.
-- [ ] Implement, commit `feat: check GitHub Actions`.
+- [x] Failing tests: the flags above; results marked `ignored` are kept in `vet`, and counted as ignored in `own`; a workflow without a `completed` line gives `could not read <path>`, required; no workflows gives `completed` with `no GitHub Actions found` and does not run the engine.
+- [x] Implement, commit `feat: check GitHub Actions`.
 
 ### Task 5: Rule packs and code flaws
 
-**Files:** Create `packs/packs.go` (embeds the packs), `packs/{javascript,python}/{pack.yml,rules/*.yml,tests/<rule>/{vulnerable,fixed}.*}`, `internal/check/code/code.go` and tests.
+**Files:** Create `packs/packs.go` (embeds the packs), `packs/{javascript,python}/{pack.json,rules/*.yml,tests/<rule>/{vulnerable,fixed}.*}`, `internal/check/code/code.go` and tests.
 
 **Rules to write, for each language:** SQL injection (B1), command injection (B2), code and template injection (B3), unsafe deserialization (B5), path traversal (B6), server-side request forgery (B7). Use taint tracking from web request input. Severity HIGH, confidence LIKELY; example paths LOW.
 
-- [ ] Failing test, build tag `engine`, offline: every rule finds its vulnerable sample and ignores its fixed one; every rule has both samples, a class, a plain explanation and a fix.
-- [ ] Failing tests: the flags above; `is_ignored` handled as in Task 4; timeouts and engine errors give `failed`, required; partly read, minified and `node_modules` files are noted but not required; no code files does not run the engine; `--pack <folder>` adds a pack, and a pack inside the target is never loaded.
-- [ ] Implement, commit `feat: find risky code with rule packs`.
+- [x] Failing test, build tag `engine`, offline: every rule finds its vulnerable sample and ignores its fixed one; every rule has both samples, a class, a plain explanation and a fix.
+- [x] Failing tests: the flags above; `is_ignored` handled as in Task 4; timeouts and engine errors give `failed`, required; partly read, minified and `node_modules` files are noted but not required; no code files does not run the engine; `--pack <folder>` adds a pack, and a pack inside the target is never loaded.
+- [x] Implement, commit `feat: find risky code with rule packs`.
 
 ### Task 6: New npm releases
 
 **Files:** Create `internal/check/deps/{semver,fallback}.go` and tests.
 
-When deps.dev lacks an npm release, read its `package.json`, choose the newest version matching each direct dependency from `/v3/systems/npm/packages/{name}`, and use deps.dev's list for each. Coverage is `completed` with the detail `N packages checked; exact versions were estimated`, or `failed` naming any dependency without a list. PyPI releases stay INCOMPLETE.
+When deps.dev lacks an npm release, read its record in the npm registry (npm installs from this, and it can differ from the `package.json` in the download), choose the newest version matching each direct dependency from `/v3/systems/npm/packages/{name}`, and use deps.dev's list for each. Coverage is `completed` with the detail `N packages checked; exact versions were estimated`, or `failed` naming any dependency without a list. PyPI releases stay INCOMPLETE.
 
-- [ ] Failing tests: ranges `^1.2.3`, `^0.2.3`, `~1.2`, `1.x`, `*`, `>=1 <2`, `1 || 2`, `1.0.0 - 2.0.0` and exact versions; pre-releases are chosen only when asked for; unusual ranges fail instead of guessing.
-- [ ] Implement, commit `feat: check npm releases that deps.dev does not list yet`.
+- [x] Failing tests: ranges `^1.2.3`, `^0.2.3`, `~1.2`, `1.x`, `*`, `>=1 <2`, `1 || 2`, `1.0.0 - 2.0.0` and exact versions; pre-releases are chosen only when asked for; unusual ranges fail instead of guessing.
+- [x] Implement, commit `feat: check npm releases that deps.dev does not list yet`.
 
 ### Task 7: Prove it end to end
 
-- [ ] Live tests: a project that silences all three engines still shows every planted flaw in `vet`; the same project in `own` counts them as hidden; a hostile `.git/config` leaves no marker; ordinary projects (`flask`, `express`) finish with readable output.
-- [ ] Update `notTested` to `install scripts, runtime behaviour`, and the README, setup text and design. Run every suite. Commit `test: add end-to-end checks for milestone 2`.
+- [x] Live tests: a project that silences all three engines still shows every planted flaw in `vet`; the same project in `own` counts them as hidden; a hostile `.git/config` leaves no marker; ordinary projects (`flask`, `express`) finish with readable output.
+- [x] Update `notTested` to `install scripts, runtime behaviour`, and the README, setup text and design. Run every suite. Commit `test: add end-to-end checks for milestone 2`.

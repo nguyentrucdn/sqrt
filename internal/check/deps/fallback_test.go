@@ -72,6 +72,19 @@ func TestEstimatesNewRelease(t *testing.T) {
 	}
 }
 
+// A dependency can be as new as the package itself. Two may also need each other.
+func TestEstimatesNewDependencies(t *testing.T) {
+	b := known()
+	delete(b, api+"a/versions/1.5.0:dependencies")
+	b["/npm/a/1.5.0"] = `{"dependencies":{"new":"^1.0.0","c":"1"}}`
+	b[api+"new"] = versions("1.0.0")
+	b[api+"c"], b[api+"c/versions/1.1.0:dependencies"] = versions("1.1.0"), nodes("c@1.1.0", "deeper@4.0.0")
+	c, bom := scanNew(t, "npm", b)
+	if c.Status != model.Completed || !strings.Contains(bom, "pkg:npm/deeper@4.0.0") || strings.Count(bom, `"pkg:npm/new@1.0.0"`) != 1 {
+		t.Errorf("coverage = %+v, list %s", c, bom)
+	}
+}
+
 func TestEstimateNamesWhatIsMissing(t *testing.T) {
 	for name, change := range map[string]func(map[string]string){
 		"a: no list":   func(b map[string]string) { delete(b, api+"a/versions/1.5.0:dependencies") },

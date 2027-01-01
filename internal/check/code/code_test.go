@@ -162,18 +162,21 @@ func TestUnreadFiles(t *testing.T) {
 
 func TestFailures(t *testing.T) {
 	timeout := output([]string{"a.js"}, hit("r", "a.js", 1, 1, false))
-	timeout["errors"] = []any{object{"level": "warn", "type": "Timeout", "message": "took too long", "path": "a.js"}}
+	timeout["errors"] = []any{object{"level": "warn", "type": "Timeout", "message": "Timeout when running tmp.x.r1", "path": "a.js"},
+		object{"level": "warn", "type": "Timeout", "message": "Timeout when running tmp.x.r2", "path": "a.js"}}
 	for name, r := range map[string]any{"engine": errors.New("broke"), "exit": 7, "timeout": timeout, "nothing read": output(nil), "not JSON": "x"} {
 		out, _ := run(t, model.Vet, folder(t, "a.js"), nil, r)
 		if !out.has(model.Failed, true, "") || out.has(model.Completed, true, "") {
 			t.Errorf("%s: %+v", name, out.coverage)
 		}
-		if name == "timeout" && (len(out.findings) != 1 || !out.has(model.Failed, true, "a.js: took too long")) {
+		if name == "timeout" && (len(out.findings) != 1 || len(out.coverage) != 1 || out.coverage[0].Detail != "took too long to check: a.js") {
 			t.Errorf("timeout: %+v", out)
 		}
 	}
 	// The same problem in a test file is only worth a note.
-	timeout["errors"].([]any)[0].(object)["path"] = "test/a.js"
+	for _, e := range timeout["errors"].([]any) {
+		e.(object)["path"] = "test/a.js"
+	}
 	if out, _ := run(t, model.Vet, folder(t, "a.js", "test/a.js"), nil, timeout); out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "test/a.js") {
 		t.Errorf("example: %+v", out.coverage)
 	}

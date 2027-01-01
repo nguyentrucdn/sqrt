@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,21 +16,76 @@ import (
 )
 
 const (
-	maxDirect = 1000 // direct dependencies to look up
-	maxAtOnce = 8    // requests at the same time
+	maxLookups = 1000 // dependencies to look up for one package
+	maxAtOnce  = 8    // requests at the same time
 )
 
 var errNoList = errors.New("dependency list not available yet")
 
 // estimate lists what a new npm release installs when deps.dev does not know it yet.
-// It picks the newest version allowed for each direct dependency. On error, the
-// list still contains everything that was found.
+// It picks the newest version allowed for each dependency, and repeats this for any
+// that are new themselves. On error, the list still contains everything that was found.
 func (c Check) estimate(ctx context.Context, self pkg) ([]pkg, error) {
-	list := []pkg{self}
-	// npm installs what the registry lists, which can differ from package.json in the download.
-	b, err := c.Guard.Get(ctx, c.NPMURL+"/"+url.PathEscape(self.name)+"/"+url.PathEscape(self.version), maxList)
+	direct, err := c.published(ctx, self)
 	if err != nil {
-		return list, errNoList
+		return []pkg{self}, err
+	}
+	found := map[pkg]bool{self: true}
+	done := map[string]bool{}
+	var missing []string
+	for next := direct; len(next) > 0; {
+		names := slices.Sorted(maps.Keys(next))
+		names = slices.DeleteFunc(names, func(n string) bool { return done[n] })
+		if len(done)+len(names) > maxLookups {
+			missing = append(missing, fmt.Sprintf("more than %d packages", maxLookups))
+			break
+		}
+		results := make([]estimated, len(names))
+		slots := make(chan struct{}, maxAtOnce)
+		var wg sync.WaitGroup
+		for i, n := range names {
+			done[n] = true
+			wg.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				results[i] = c.estimateOne(ctx, next[n])
+			})
+		}
+		wg.Wait()
+		next = map[string]dependency{}
+		for _, r := range results {
+			for _, p := range r.list {
+				found[p] = true
+			}
+			maps.Copy(next, r.next)
+			if r.err != nil {
+				missing = append(missing, r.err.Error())
+			}
+		}
+	}
+	list := slices.SortedFunc(maps.Keys(found), func(a, b pkg) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.version, b.version))
+	})
+	if len(missing) > 0 {
+		return list, errors.New("could not check " + some(missing))
+	}
+	return list, nil
+}
+
+type dependency struct{ name, spec string }
+
+type estimated struct {
+	list []pkg
+	next map[string]dependency // still to look up, by name and range
+	err  error
+}
+
+// published returns what the registry says a release depends on. npm installs from
+// this record, which can differ from package.json in the download.
+func (c Check) published(ctx context.Context, p pkg) (map[string]dependency, error) {
+	b, err := c.Guard.Get(ctx, c.NPMURL+"/"+url.PathEscape(p.name)+"/"+url.PathEscape(p.version), maxList)
+	if err != nil {
+		return nil, errNoList
 	}
 	var meta struct {
 		Dependencies         map[string]string
@@ -38,50 +94,40 @@ func (c Check) estimate(ctx context.Context, self pkg) ([]pkg, error) {
 		PeerDependenciesMeta map[string]struct{ Optional bool }
 	}
 	if err := json.Unmarshal(b, &meta); err != nil {
-		return list, fmt.Errorf("read the npm record: %w", err)
+		return nil, fmt.Errorf("read the npm record: %w", err)
 	}
-	direct := map[string]string{}
+	specs := map[string]string{}
 	for name, spec := range meta.PeerDependencies {
 		if !meta.PeerDependenciesMeta[name].Optional {
-			direct[name] = spec
+			specs[name] = spec
 		}
 	}
-	maps.Copy(direct, meta.Dependencies)
-	maps.Copy(direct, meta.OptionalDependencies)
-	if len(direct) > maxDirect {
-		return list, fmt.Errorf("more than %d direct dependencies", maxDirect)
+	maps.Copy(specs, meta.Dependencies)
+	maps.Copy(specs, meta.OptionalDependencies)
+	out := map[string]dependency{}
+	for name, spec := range specs {
+		out[name+"@"+spec] = dependency{name, spec}
 	}
-
-	names := slices.Sorted(maps.Keys(direct))
-	lists, errs := make([][]pkg, len(names)), make([]error, len(names))
-	slots := make(chan struct{}, maxAtOnce)
-	var wg sync.WaitGroup
-	for i, name := range names {
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			lists[i], errs[i] = c.estimateOne(ctx, name, direct[name])
-		})
-	}
-	wg.Wait()
-	var missing []string
-	for i, name := range names {
-		for _, p := range lists[i] {
-			if !slices.Contains(list, p) {
-				list = append(list, p)
-			}
-		}
-		if errs[i] != nil {
-			missing = append(missing, fmt.Sprintf("%s (%v)", name, errs[i]))
-		}
-	}
-	if len(missing) > 0 {
-		return list, errors.New("could not check " + some(missing))
-	}
-	return list, nil
+	return out, nil
 }
 
-func (c Check) estimateOne(ctx context.Context, name, spec string) ([]pkg, error) {
+func (c Check) estimateOne(ctx context.Context, d dependency) (r estimated) {
+	p, err := c.choose(ctx, d)
+	if err == nil {
+		r.list, err = c.lookUp(ctx, p)
+		if err == errNoList {
+			r.next, err = c.published(ctx, p)
+		}
+	}
+	if err != nil {
+		r.err = fmt.Errorf("%s (%w)", d.name, err)
+	}
+	return r
+}
+
+// choose picks the version npm would most likely install.
+func (c Check) choose(ctx context.Context, d dependency) (pkg, error) {
+	name, spec := d.name, d.spec
 	if alias, ok := strings.CutPrefix(spec, "npm:"); ok { // such as npm:@scope/name@^1.0.0
 		name, spec = alias, ""
 		if i := strings.LastIndex(alias, "@"); i > 0 {
@@ -89,14 +135,14 @@ func (c Check) estimateOne(ctx context.Context, name, spec string) ([]pkg, error
 		}
 	}
 	if _, err := parseRange(spec); err != nil {
-		return nil, err
+		return pkg{}, err
 	}
 	b, err := c.Guard.Get(ctx, c.DepsURL+"/v3/systems/npm/packages/"+url.QueryEscape(name), maxList)
 	if errors.Is(err, guard.ErrNotFound) {
-		return nil, errors.New("unknown package")
+		return pkg{}, errors.New("unknown package")
 	}
 	if err != nil {
-		return nil, err
+		return pkg{}, err
 	}
 	var known struct {
 		Versions []struct {
@@ -105,7 +151,7 @@ func (c Check) estimateOne(ctx context.Context, name, spec string) ([]pkg, error
 		}
 	}
 	if err := json.Unmarshal(b, &known); err != nil {
-		return nil, err
+		return pkg{}, err
 	}
 	var versions []string
 	current := ""
@@ -117,10 +163,10 @@ func (c Check) estimateOne(ctx context.Context, name, spec string) ([]pkg, error
 	}
 	version, err := newestMatch(spec, versions, current)
 	if err != nil {
-		return nil, err
+		return pkg{}, err
 	}
 	if version == "" {
-		return nil, fmt.Errorf("no known version matches %q", spec)
+		return pkg{}, fmt.Errorf("no known version matches %q", spec)
 	}
-	return c.lookUp(ctx, newPkg("npm", name, version))
+	return newPkg("npm", name, version), nil
 }
