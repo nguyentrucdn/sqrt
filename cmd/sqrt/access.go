@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,9 +65,6 @@ func (a app) access(ctx context.Context, args []string, stdout, stderr io.Writer
 	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"access test": accessTest{probe.Options{
 		Map: m, Client: client, A: testUser("A"), B: testUser("B"), Admin: testUser("ADMIN"), Writes: o.writes, Log: func(s string) { say("%s", s) },
 	}}})
-	if ctx.Err() != nil {
-		return exitFailed, errors.New("stopped")
-	}
 	r.Tools = map[string]string{"sqrt": version}
 	if err := write(r, o, stdout); err != nil {
 		return exitFailed, err

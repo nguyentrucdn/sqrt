@@ -26,7 +26,8 @@ type session struct {
 	who     string // A, B, admin or nobody
 	cookies map[string]string
 	token   string
-	raw     string // a cookie header given by the user
+	page    string // a page that answers this user, but not strangers
+	proven  bool   // page was looked for
 }
 
 const (
@@ -54,9 +55,6 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 		h["Authorization"] = s.token
 	}
 	var cookies []string
-	if s.raw != "" {
-		cookies = append(cookies, s.raw)
-	}
 	for _, n := range slices.Sorted(maps.Keys(s.cookies)) {
 		cookies = append(cookies, n+"="+s.cookies[n])
 	}
@@ -98,7 +96,12 @@ func attribute(re *regexp.Regexp, tag string) string {
 
 // login returns a session for a test user.
 func (t *test) login(ctx context.Context, who string, a Account, l *access.LoginSteps) (*session, error) {
-	s := &session{who: who, cookies: map[string]string{}, raw: a.Cookie}
+	s := &session{who: who, cookies: map[string]string{}}
+	for c := range strings.SplitSeq(a.Cookie, ";") { // the app may replace these later
+		if n, v, ok := strings.Cut(strings.TrimSpace(c), "="); ok {
+			s.cookies[n] = v
+		}
+	}
 	if a.Token != "" {
 		if s.token = a.Token; !strings.Contains(a.Token, " ") {
 			s.token = "Bearer " + a.Token
@@ -140,7 +143,6 @@ func (t *test) login(ctx context.Context, who string, a Account, l *access.Login
 		}
 		body = []byte(v.Encode())
 	}
-	before := fmt.Sprint(s.cookies)
 	r, err := t.send(ctx, s, "POST", l.Path, kind, body)
 	if err != nil {
 		return nil, err
@@ -158,7 +160,7 @@ func (t *test) login(ctx context.Context, who string, a Account, l *access.Login
 			return nil, fmt.Errorf("user %s: the login answer has no %q", who, l.Token)
 		}
 		s.token = "Bearer " + token
-	} else if fmt.Sprint(s.cookies) == before {
+	} else if len(s.cookies) == 0 {
 		return nil, fmt.Errorf("user %s could not log in: the app gave no session cookie", who)
 	}
 	return s, nil

@@ -15,9 +15,9 @@ import (
 type words map[string]bool
 
 var (
-	unseen  = regexp.MustCompile(`(?is)<(script|style|template|noscript|svg)\b.*?</(script|style|template|noscript|svg)\s*>|<!--.*?-->|<[^>]*>`)
 	word    = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}.,@:'-]*`)
-	refused = regexp.MustCompile(`(?i)\b(forbidden|denied|not allowed|unauthori[sz]ed|not authori[sz]ed|no permission|permission|log ?in|sign ?in|password|not found)\b`)
+	refusal = regexp.MustCompile(`(?i)\b(forbidden|denied|not allowed|unauthori[sz]ed|not authori[sz]ed|permissions?|no access|not have access|cannot (see|access|view|open)|can't (see|access|view|open)|log ?in|sign ?in|password|not found|not yours)\b`)
+	lastTag = regexp.MustCompile(`(?i)^</?([a-z]+)`)
 )
 
 // read splits an answer into words. JSON gives "name=value" for each text or number.
@@ -28,13 +28,115 @@ func read(body []byte) words {
 		fields(v, "", w)
 		return w
 	}
-	text := html.UnescapeString(unseen.ReplaceAllString(string(body), " "))
+	text := html.UnescapeString(visible(string(body)))
 	for _, x := range word.FindAllString(text, 50000) {
 		if x = strings.TrimRight(strings.ToLower(x), ".,:'-"); len(x) > 1 {
 			w[x] = true
 		}
 	}
 	return w
+}
+
+// visible removes tags, and everything inside scripts and styles, in one pass.
+func visible(s string) string {
+	var b strings.Builder
+	for s != "" {
+		at := strings.IndexByte(s, '<')
+		if at < 0 {
+			b.WriteString(s)
+			break
+		}
+		b.WriteString(s[:at])
+		b.WriteByte(' ')
+		s = s[at:]
+		if strings.HasPrefix(s, "<!--") {
+			if _, rest, ok := strings.Cut(s, "-->"); ok {
+				s = rest
+				continue
+			}
+			break
+		}
+		name := lastTag.FindStringSubmatch(s[:min(len(s), 20)])
+		end := strings.IndexByte(s, '>')
+		if name == nil || end < 0 {
+			if end < 0 {
+				break
+			}
+			s = s[1:]
+			continue
+		}
+		open := s[1] != '/'
+		s = s[end+1:]
+		if n := strings.ToLower(name[1]); open && slices.Contains([]string{"script", "style", "template", "noscript", "svg"}, n) {
+			at := indexFold(s, "</"+n)
+			if at < 0 {
+				break // the rest of the page is inside it
+			}
+			s = s[at:]
+		}
+	}
+	return b.String()
+}
+
+// indexFold finds lower-case text in s, whatever the case in s.
+func indexFold(s, want string) int {
+	for from := 0; ; {
+		at := strings.IndexByte(s[from:], '<')
+		if at < 0 {
+			return -1
+		}
+		at += from
+		if len(s)-at >= len(want) && strings.EqualFold(s[at:at+len(want)], want) {
+			return at
+		}
+		from = at + 1
+	}
+}
+
+// own returns the fields of the object that has the given ID, or nil if there is none.
+// What stands around it, such as the viewer's own profile, says nothing about a leak.
+func own(body []byte, id string) words {
+	if id == "" {
+		return nil
+	}
+	var v any
+	d := json.NewDecoder(strings.NewReader(string(body)))
+	d.UseNumber()
+	if d.Decode(&v) != nil {
+		return nil
+	}
+	var find func(v any, depth int) map[string]any
+	find = func(v any, depth int) map[string]any {
+		if depth > 8 {
+			return nil
+		}
+		switch v := v.(type) {
+		case map[string]any:
+			for k, x := range v {
+				if l := strings.ToLower(k); (strings.HasSuffix(l, "id") || l == "slug" || l == "number" || l == "key" || l == "code") && fmt.Sprint(x) == id {
+					return v
+				}
+			}
+			for _, x := range v {
+				if o := find(x, depth+1); o != nil {
+					return o
+				}
+			}
+		case []any:
+			for _, x := range v {
+				if o := find(x, depth+1); o != nil {
+					return o
+				}
+			}
+		}
+		return nil
+	}
+	o := find(v, 0)
+	if o == nil {
+		return nil
+	}
+	b, _ := json.Marshal(o)
+	return read(b).drop(id)
 }
 
 func fields(v any, name string, w words) {
@@ -114,12 +216,12 @@ func missing(id string) string {
 	return "sqrt-no-such-item"
 }
 
-const maxIDs = 200
-
 // ids finds the items that a list shows, for a route with one parameter.
 func ids(body []byte, r access.Route) (out []string) {
+	have := map[string]bool{}
 	add := func(s string) {
-		if s != "" && len(s) < 200 && len(out) < maxIDs && !slices.Contains(out, s) {
+		if s != "" && len(s) < 200 && !have[s] {
+			have[s] = true
 			out = append(out, s)
 		}
 	}
