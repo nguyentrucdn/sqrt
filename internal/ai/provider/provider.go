@@ -20,6 +20,7 @@ const (
 	DefaultModel = "claude-opus-5-6"
 
 	maxAnswer = 16000    // tokens in one answer
+	maxLocal  = 6000     // the same, for a model on this computer
 	maxReply  = 20 << 20 // bytes
 	tries     = 4
 	maxWait   = 2 * time.Minute

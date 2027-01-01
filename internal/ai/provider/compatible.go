@@ -32,8 +32,18 @@ func (c compatible) Start(r Request) Conversation {
 	for _, t := range r.Tools {
 		tools = append(tools, object{"type": "function", "function": object{"name": t.Name, "description": t.Description, "parameters": t.Schema}})
 	}
+	body := object{"model": c.model, "tools": tools}
+	// Without a limit, a small model can go on for an hour. OpenAI renamed the setting.
+	switch {
+	case c.client.Host() == "api.openai.com":
+		body["max_completion_tokens"] = maxAnswer
+	case c.client.Local():
+		body["max_tokens"] = maxLocal
+	default:
+		body["max_tokens"] = maxAnswer
+	}
 	return &compatibleChat{service: c.service, sent: len(r.System),
-		body: object{"model": c.model, "tools": tools}, messages: []object{{"role": "system", "content": r.System}}}
+		body: body, messages: []object{{"role": "system", "content": r.System}}}
 }
 
 func (c *compatibleChat) add(m object, text string) {

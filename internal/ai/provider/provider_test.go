@@ -141,6 +141,9 @@ func TestCompatibleConversation(t *testing.T) {
 	if f.path != "/chat/completions" || f.headers[0].Get("Authorization") != "Bearer sk-very-secret" {
 		t.Errorf("%s %v", f.path, f.headers[0])
 	}
+	if f.sent[0]["max_tokens"] != float64(maxLocal) {
+		t.Errorf("an answer needs a limit: %v", f.sent[0]["max_tokens"])
+	}
 	msgs := js(f.sent[1]["messages"])
 	for _, want := range []string{`"role":"system"`, `"tool_call_id":"c1"`, `"arguments":"{\"path\":\"a\"}"`, `"hurry"`} {
 		if !strings.Contains(msgs, want) {

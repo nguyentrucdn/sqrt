@@ -1,0 +1,10 @@
+{
+  "help": [],
+  "confirmed": true,
+  "routes": [
+    {"method": "GET", "path": "/orders", "who": "login"},
+    {"method": "GET", "path": "/orders/{id}", "who": "owner", "list": "/orders"},
+    {"method": "GET", "path": "/invoices/{id}", "who": "owner", "list": "/invoices"},
+    {"method": "GET", "path": "/admin/report", "who": "admin"}
+  ]
+}

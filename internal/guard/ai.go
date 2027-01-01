@@ -22,6 +22,7 @@ const aiTimeout = 10 * time.Minute
 // AIClient sends requests to the one AI service the user chose.
 type AIClient struct {
 	base   string
+	host   string
 	local  bool
 	client *http.Client
 }
@@ -54,7 +55,7 @@ func AI(base string) (*AIClient, error) {
 		}
 		return nil
 	}}
-	return &AIClient{base: strings.TrimRight(base, "/"), local: local, client: &http.Client{
+	return &AIClient{base: strings.TrimRight(base, "/"), host: strings.ToLower(u.Hostname()), local: local, client: &http.Client{
 		Transport: &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 15 * time.Second, ForceAttemptHTTP2: true},
 		// A redirect could carry code and the key to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -63,6 +64,9 @@ func AI(base string) (*AIClient, error) {
 
 // Local reports whether the service runs on this computer.
 func (c *AIClient) Local() bool { return c.local }
+
+// Host returns the name of the service's computer.
+func (c *AIClient) Host() string { return c.host }
 
 // Post sends body to path below the chosen address.
 func (c *AIClient) Post(ctx context.Context, path string, headers map[string]string, body []byte, max int64) (Reply, error) {

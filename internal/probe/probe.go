@@ -267,7 +267,7 @@ func (t *test) fixed(r access.Route) (path, none string, err error) {
 	if parameter.MatchString(path) {
 		return "", "", skip("set example to a full path without {names}")
 	}
-	return path, strings.TrimRight(path, "/") + "-sqrt-no-such-page", nil
+	return path, "/sqrt-no-such-page", nil // many apps answer alike for everything below one folder
 }
 
 func (t *test) onlyUsers(ctx context.Context, r access.Route) error {
