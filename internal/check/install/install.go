@@ -409,9 +409,9 @@ func (c *scan) python(rel, how string) {
 }
 
 var (
-	backendPath = regexp.MustCompile(`["']?backend-path["']?\s*=\s*\[([^\]]*)\]`)
+	backendPath = regexp.MustCompile(`["']?backend-path["']?\s*=\s*\[`)
 	backendName = regexp.MustCompile(`["']?build-backend["']?\s*=\s*["']([\w.]+)`)
-	requires    = regexp.MustCompile(`(?s)["']?\brequires["']?\s*=\s*\[(.*?)\]`)
+	requires    = regexp.MustCompile(`["']?\brequires["']?\s*=\s*\[`)
 	quoted      = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
 	pythonFile  = regexp.MustCompile(`["']([^"'\n]+\.py)["']`)
 )
@@ -439,6 +439,33 @@ func buildSettings(text string) string {
 
 var heading = regexp.MustCompile(`^\s*\[`)
 
+// listed returns the texts in a list, up to its closing bracket, without comments.
+func listed(s string) (out []string) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ']':
+			return out
+		case '#':
+			n := strings.IndexByte(s[i:], '\n')
+			if n < 0 {
+				return out
+			}
+			i += n
+		case '"', '\'':
+			end := i + 1
+			for end < len(s) && s[end] != s[i] {
+				if s[end] == '\\' && s[i] == '"' {
+					end++
+				}
+				end++
+			}
+			out = append(out, s[i+1:min(end, len(s))])
+			i = end
+		}
+	}
+	return out
+}
+
 // backend reads build code that a package brings itself.
 func (c *scan) backend(rel string) {
 	text, ok := c.read(rel)
@@ -456,10 +483,8 @@ func (c *scan) backend(rel string) {
 	}
 	if name := backendName.FindStringSubmatch(text); name != nil {
 		folders := []string{"."}
-		if m := backendPath.FindStringSubmatch(text); m != nil {
-			for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
-				folders = append(folders, q[1]+q[2])
-			}
+		if m := backendPath.FindStringIndex(text); m != nil {
+			folders = append(folders, listed(text[m[1]:])...)
 		}
 		for _, f := range folders {
 			module := path.Join(dir, f, strings.ReplaceAll(name[1], ".", "/"))
@@ -467,7 +492,7 @@ func (c *scan) backend(rel string) {
 			try(module + "/__init__.py")
 		}
 	}
-	if m := requires.FindStringSubmatchIndex(text); m != nil && strings.Contains(text[m[2]:m[3]], "://") {
+	if m := requires.FindStringIndex(text); m != nil && slices.ContainsFunc(listed(text[m[1]:]), func(s string) bool { return strings.Contains(s, "://") }) {
 		c.add(model.Finding{ID: "install-build-link", Class: "E2", Title: "Downloads its build tools from a link", Severity: model.High, Confidence: model.Confirmed,
 			Evidence: "build-system requires", Why: "pip downloads and runs whatever is at that address. It is not checked like a published package.",
 			Fix: "Do not install it until you have checked the link.", Location: model.Location{File: rel, Line: 1 + strings.Count(text[:m[0]], "\n")}})
