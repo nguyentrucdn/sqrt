@@ -25,6 +25,8 @@ type script struct {
 	results []provider.Result
 	extras  []string
 	started int
+	doubts  int
+	verdict func(turn int, last string) (provider.Answer, error)
 }
 
 type scripted struct {
@@ -34,9 +36,16 @@ type scripted struct {
 }
 
 func (s *script) Name() string { return "test-model" }
-func (s *script) Start(provider.Request) provider.Conversation {
+func (s *script) Start(r provider.Request) provider.Conversation {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if r.System == doubtRules { // the second look has its own answers
+		s.doubts++
+		if s.verdict == nil {
+			return &scripted{s: &script{answers: func(int, string) (provider.Answer, error) { return provider.Answer{}, nil }}}
+		}
+		return &scripted{s: &script{answers: s.verdict}}
+	}
 	s.started++
 	return &scripted{s: s}
 }
@@ -216,7 +225,7 @@ func TestTokenLimit(t *testing.T) {
 		a.Usage.New = 10000
 		return a, nil
 	}}
-	out := review(t, s, model.Own, nil, searchedOK, 50000)
+	out := review(t, s, model.Own, nil, searchedOK, 62500)
 	if len(out.findings) != 1 || !strings.Contains(out.text(), "token limit") || len(s.results) != 4 {
 		t.Errorf("%d results, %+v", len(s.results), out)
 	}
@@ -411,5 +420,49 @@ func TestReviewFindings(t *testing.T) {
 		model.ScanResult{Coverage: searchedOK, Hidden: []model.Location{{File: "b.c", Line: 2}}}, out)
 	if strings.Contains(s.results[0].Text, "Zq9k") || !strings.Contains(out.text(), "Code can hide there") {
 		t.Errorf("%+v %s", s.results, out.text())
+	}
+}
+
+func TestSecondLook(t *testing.T) {
+	first := func(turn int, _ string) (provider.Answer, error) {
+		switch turn {
+		case 1:
+			return ask(readAll), nil
+		case 2:
+			return ask(call("report_finding", good())), nil
+		}
+		return provider.Answer{}, nil
+	}
+	say := func(read bool, in map[string]any) func(int, string) (provider.Answer, error) {
+		return func(turn int, _ string) (provider.Answer, error) {
+			switch {
+			case turn == 1 && read:
+				return ask(readAll), nil
+			case turn <= 2:
+				return ask(call("verdict", in)), nil
+			}
+			return provider.Answer{}, nil
+		}
+	}
+	for name, tt := range map[string]struct {
+		verdict func(int, string) (provider.Answer, error)
+		keeps   bool
+	}{
+		"holds":              {say(true, map[string]any{"attack": "x", "stopped_by": "", "holds": true}), true},
+		"does not hold":      {say(true, map[string]any{"attack": "", "stopped_by": "a filter", "holds": false}), false},
+		"did not look":       {say(false, map[string]any{"attack": "", "stopped_by": "a filter", "holds": false}), true},
+		"contradicts itself": {say(true, map[string]any{"attack": "send id 7", "stopped_by": "", "holds": false}), true},
+		"no clear answer":    {say(true, map[string]any{"attack": ""}), true},
+		"the service breaks": {func(int, string) (provider.Answer, error) { return provider.Answer{}, errors.New("no") }, true},
+		"it was cut off":     {func(int, string) (provider.Answer, error) { return provider.Answer{Stop: provider.CutOff}, nil }, true},
+	} {
+		s := &script{answers: first, verdict: tt.verdict}
+		out := review(t, s, model.Own, nil, searchedOK, DefaultTokens)
+		if (len(out.findings) == 1) != tt.keeps || s.doubts != 1 {
+			t.Errorf("%s: %+v", name, out)
+		}
+		if named := strings.Contains(out.text(), "withdrawn after a second look: Anyone can read any order (app.rb:2)"); named == tt.keeps {
+			t.Errorf("%s: %s", name, out.text())
+		}
 	}
 }

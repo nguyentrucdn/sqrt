@@ -558,5 +558,8 @@ func (v *View) Ask(ctx context.Context, qs []Question) ([]bool, error) {
 	return yes, nil
 }
 
+// Shown returns the name under which a real path is shown.
+func (r *Reader) Shown(real string) string { return visible(real) }
+
 // Name returns the real path of a shown file name.
 func (r *Reader) Name(name string) string { return r.v.real[tidy(name)] }

@@ -64,6 +64,8 @@ type talk struct {
 	rejected map[string]int // reasons
 	used     int
 	problem  string // why it ended early
+	ended    bool   // a tool said that this is the end
+	dropped  []model.Finding
 }
 
 // Review adds what the AI finds to out. found and coverage come from the fixed checks.
@@ -123,7 +125,10 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 		wg.Go(func() {
 			slots <- true
 			defer func() { <-slots }()
-			talks[i].hold(ctx, r.Provider, r.Tokens/len(books), provider.Request{System: rules, Tools: tools(b.Classes)}, opening(s, mode, b, v, found))
+			// A fifth is kept for the second look at what it finds.
+			share := r.Tokens / len(books)
+			talks[i].hold(ctx, r.Provider, share*4/5, provider.Request{System: rules, Tools: tools(b.Classes)}, opening(s, mode, b, v, found))
+			talks[i].found, talks[i].dropped = talks[i].doubt(ctx, r.Provider, max(share-talks[i].used, share/5), func() *talk { return &talk{reader: v.Reader()} })
 			if r.Done != nil {
 				mu.Lock()
 				defer mu.Unlock()
@@ -161,6 +166,11 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	note(model.Completed, "it opened %d of %d files and used about %s tokens. If it found nothing, that proves nothing", v.Opened(), len(v.Files())+v.Extra(), thousands(used))
 	for _, why := range slices.Sorted(maps.Keys(rejected)) {
 		note(model.Completed, "reports refused because they %s: %d", strings.Replace(why, "incomplete", "were incomplete", 1), rejected[why])
+	}
+	for _, t := range talks {
+		for _, f := range t.dropped { // nothing disappears without a word
+			note(model.Completed, "withdrawn after a second look: %s (%s:%d)", f.Title, f.Location.File, f.Location.Line)
+		}
 	}
 	if n := v.Extra(); n > 0 {
 		note(model.Skipped, "%d files could not be offered to it, because there are too many", n)
@@ -285,7 +295,7 @@ func (t *talk) hold(ctx context.Context, p provider.Provider, share int, start p
 			}
 			rs = append(rs, provider.Result{ID: call.ID, Text: text, Failed: err != nil})
 		}
-		if t.problem != "" {
+		if t.problem != "" || t.ended {
 			return
 		}
 		extra := ""
