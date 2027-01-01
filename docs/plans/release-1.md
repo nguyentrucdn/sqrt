@@ -7,7 +7,7 @@ Release 1 has seven milestones. Each gives a working tool and gets its own detai
 | # | Milestone | You can then | Core classes |
 |---|---|---|---|
 | 1 | [First working scan](milestone-1-first-scan.md) | Scan a folder, GitHub repo, npm or PyPI package for known-vulnerable and known-malicious dependencies | E1, part of E2 |
-| 2 | Secrets, pipelines, code rules | Find leaked keys, unsafe GitHub Actions and risky code. Adds rule packs | B1-B3, B5-B7, D1, E5, F1-F3 |
+| 2 | Secrets, pipelines, code rules | Check the newest npm and PyPI releases, which deps.dev lists about two weeks late. Find leaked keys, unsafe GitHub Actions and risky code. Adds rule packs | B1-B3, B5-B7, D1, E5, F1-F3 |
 | 3 | Malicious packages | Spot install tricks, planted AI files, credential theft, and packages that differ from their source | E2, E3, I4, L1, L2 |
 | 4 | AI investigator | Review any language, with verified quotes. Adds AI providers and playbooks | A9, A10, review for A and B |
 | 5 | Access map and two-user test | Prove access-control bugs on a local app. Adds framework packs | A1-A3 |

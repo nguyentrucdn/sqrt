@@ -89,7 +89,11 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 	if resolveErr != nil {
 		return findings, failed(resolveErr)
 	}
-	return findings, model.Coverage{Status: model.Completed, Detail: fmt.Sprintf("%d packages checked", len(packages))}
+	detail := fmt.Sprintf("%d packages checked", len(packages))
+	if len(packages) == 1 {
+		detail = "1 package checked"
+	}
+	return findings, model.Coverage{Status: model.Completed, Detail: detail}
 }
 
 func (c Check) checkFolder(ctx context.Context, s *model.Snapshot, mode model.Mode, work string, out model.Sink) ([]model.Finding, model.Coverage) {

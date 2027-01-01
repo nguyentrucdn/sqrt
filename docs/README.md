@@ -1,6 +1,6 @@
 # Scanner documentation
 
-An open-source security scanner for two jobs: **scan your own app**, and **check an app before you use it**. Nothing is built yet.
+An open-source security scanner for two jobs: **scan your own app**, and **check an app before you use it**. The first milestone is built: known-vulnerable and known-malicious dependencies.
 
 | Read this | To learn |
 |---|---|

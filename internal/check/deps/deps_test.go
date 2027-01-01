@@ -329,3 +329,20 @@ func TestKnownExploited(t *testing.T) {
 		}
 	}
 }
+
+func TestTitleUsesAnyAdvisoryInTheGroup(t *testing.T) {
+	b := `{"results":[{"packages":[{"package":{"name":"p","version":"1"},"groups":[{"ids":["PYSEC-1","GHSA-1"],"max_severity":"5"}],
+		"vulnerabilities":[{"id":"PYSEC-1"},{"id":"GHSA-1","summary":"leaks passwords"}]}]}]}`
+	fs, err := parseOSV([]byte(b), "/target")
+	if err != nil || len(fs) != 1 || fs[0].Title != "p 1: leaks passwords" {
+		t.Errorf("findings = %+v, %v", fs, err)
+	}
+}
+
+func TestSinglePackageWording(t *testing.T) {
+	s := &model.Snapshot{Root: t.TempDir(), Target: model.Target{Kind: "npm", Name: "x", Version: "1"}}
+	out, _, _ := run(t, s, model.Vet, `{"nodes":[]}`, kevBody, result{exit: 0, json: []byte(`{"results":[]}`)})
+	if c := out.part(t, "dependencies"); c.Detail != "1 package checked" {
+		t.Errorf("detail = %q", c.Detail)
+	}
+}

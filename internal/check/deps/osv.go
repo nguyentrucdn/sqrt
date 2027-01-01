@@ -53,13 +53,23 @@ func parseOSV(data []byte, root string) ([]model.Finding, error) {
 						ids = append(ids, a)
 					}
 				}
-				f := newFinding(p.Package.Name, p.Package.Version, ids, g.MaxSeverity, summaries[g.IDs[0]])
+				f := newFinding(p.Package.Name, p.Package.Version, ids, g.MaxSeverity, firstSummary(g.IDs, summaries))
 				f.Location.File = file
 				out = append(out, f)
 			}
 		}
 	}
 	return out, nil
+}
+
+// firstSummary returns the first summary any advisory in a group has.
+func firstSummary(ids []string, summaries map[string]string) string {
+	for _, id := range ids {
+		if s := summaries[id]; s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 func newFinding(name, version string, ids []string, score, summary string) model.Finding {
