@@ -19,7 +19,7 @@ func text(t *testing.T, r model.ScanResult) string {
 	if strings.Contains(strings.ToLower(b.String()), "safe") {
 		t.Errorf("the report says %q", "safe")
 	}
-	if !strings.Contains(b.String(), "Not tested: secrets, build pipelines, code flaws, install scripts, runtime behaviour") {
+	if !strings.Contains(b.String(), "Not tested: install scripts, runtime behaviour") {
 		t.Errorf("the report does not say what was not tested:\n%s", b.String())
 	}
 	return b.String()

@@ -1,0 +1,109 @@
+{
+  "rules": [
+    {
+      "id": "js-unsafe-deserialization",
+      "mode": "taint",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Web input is turned into objects unsafely",
+      "metadata": {
+        "class": "B5",
+        "title": "Web input is turned into objects unsafely",
+        "why": "Some data formats can run code while they are being read.",
+        "fix": "Use a plain data format such as JSON, or a safe loader."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.query"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.params"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.url"
+                },
+                {
+                  "pattern": "$REQ.originalUrl"
+                },
+                {
+                  "pattern": "$REQ.nextUrl"
+                },
+                {
+                  "pattern": "$REQ.param(...)"
+                },
+                {
+                  "pattern": "$REQ.header(...)"
+                },
+                {
+                  "pattern": "$REQ.get(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.text(...)"
+                },
+                {
+                  "pattern": "$REQ.formData(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|context)$"
+              }
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "unserialize($C, ...)"
+                },
+                {
+                  "pattern": "$S.unserialize($C, ...)"
+                },
+                {
+                  "pattern": "v8.deserialize($C, ...)"
+                },
+                {
+                  "pattern": "cryo.parse($C, ...)"
+                },
+                {
+                  "pattern": "$S.deepDeserialize($C, ...)"
+                },
+                {
+                  "pattern": "yaml.load($C, {..., schema: yaml.DEFAULT_FULL_SCHEMA, ...})"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -91,6 +91,8 @@ func TestMapping(t *testing.T) {
 		{"cache-poisoning", "Low", "Low", "F3", model.Own, model.Low, model.Likely},
 		{"unpinned-uses", "High", "High", "E5", model.Own, model.Medium, model.Confirmed},
 		{"something-new", "Informational", "High", "F4", model.Own, model.Low, model.Confirmed},
+		{"something-new", "Medium", "High", "F4", model.Own, model.Medium, model.Confirmed},
+		{"something-new", "Medium", "High", "F4", model.Vet, model.Low, model.Confirmed},
 	} {
 		rs := []map[string]any{problem(tt.ident, tt.severity, tt.confidence, false)}
 		out, _ := run(t, tt.mode, []string{workflow}, []string{workflow}, rs, rs)

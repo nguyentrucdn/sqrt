@@ -1,0 +1,129 @@
+{
+  "rules": [
+    {
+      "id": "js-sql-injection",
+      "mode": "taint",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Web input is built into a database query",
+      "metadata": {
+        "class": "B1",
+        "title": "Web input is built into a database query",
+        "why": "Someone could read or change data by sending crafted input.",
+        "fix": "Pass the input as a query parameter instead of joining it into the text."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.query"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.params"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.url"
+                },
+                {
+                  "pattern": "$REQ.originalUrl"
+                },
+                {
+                  "pattern": "$REQ.nextUrl"
+                },
+                {
+                  "pattern": "$REQ.param(...)"
+                },
+                {
+                  "pattern": "$REQ.header(...)"
+                },
+                {
+                  "pattern": "$REQ.get(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.text(...)"
+                },
+                {
+                  "pattern": "$REQ.formData(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|context)$"
+              }
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$DB.query($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.execute($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.raw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.$queryRawUnsafe($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.$executeRawUnsafe($Q, ...)"
+                }
+              ]
+            },
+            {
+              "pattern-not": "$DB.query({...}, ...)"
+            },
+            {
+              "pattern-not": "$DB.execute({...}, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$DB",
+                "regex": "^(?!(req|request|ctx|context|URL|url)$).*"
+              }
+            },
+            {
+              "focus-metavariable": "$Q"
+            }
+          ]
+        }
+      ],
+      "pattern-sanitizers": [
+        {
+          "pattern": "parseInt(...)"
+        },
+        {
+          "pattern": "parseFloat(...)"
+        },
+        {
+          "pattern": "Number(...)"
+        }
+      ]
+    }
+  ]
+}

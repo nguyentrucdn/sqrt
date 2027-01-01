@@ -1,0 +1,217 @@
+{
+  "rules": [
+    {
+      "id": "py-path-traversal",
+      "mode": "taint",
+      "languages": [
+        "python"
+      ],
+      "severity": "ERROR",
+      "message": "Web input chooses a file path",
+      "metadata": {
+        "class": "B6",
+        "title": "Web input chooses a file path",
+        "why": "Someone could read or change files outside the intended folder.",
+        "fix": "Keep only the file name, or check that the final path stays inside one folder."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.args"
+                },
+                {
+                  "pattern": "$REQ.form"
+                },
+                {
+                  "pattern": "$REQ.values"
+                },
+                {
+                  "pattern": "$REQ.json"
+                },
+                {
+                  "pattern": "$REQ.data"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.files"
+                },
+                {
+                  "pattern": "$REQ.GET"
+                },
+                {
+                  "pattern": "$REQ.POST"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.COOKIES"
+                },
+                {
+                  "pattern": "$REQ.META"
+                },
+                {
+                  "pattern": "$REQ.FILES"
+                },
+                {
+                  "pattern": "$REQ.query_params"
+                },
+                {
+                  "pattern": "$REQ.path_params"
+                },
+                {
+                  "pattern": "$REQ.get_json(...)"
+                },
+                {
+                  "pattern": "$REQ.get_data(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.form(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(request|self\\.request|req|flask\\.request)$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T = $D, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T = $D, ...):\n  ..."
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^(get|post|put|patch|delete|route|api_route)$"
+              }
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "open($P, ...)"
+                },
+                {
+                  "pattern": "send_file($P, ...)"
+                },
+                {
+                  "pattern": "flask.send_file($P, ...)"
+                },
+                {
+                  "pattern": "FileResponse($P, ...)"
+                },
+                {
+                  "pattern": "os.remove($P)"
+                },
+                {
+                  "pattern": "os.unlink($P)"
+                },
+                {
+                  "pattern": "os.listdir($P)"
+                },
+                {
+                  "pattern": "shutil.rmtree($P, ...)"
+                },
+                {
+                  "pattern": "shutil.copy($P, ...)"
+                },
+                {
+                  "pattern": "Path($P).$M(...)"
+                },
+                {
+                  "pattern": "pathlib.Path($P).$M(...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ],
+      "pattern-sanitizers": [
+        {
+          "pattern": "int(...)"
+        },
+        {
+          "pattern": "float(...)"
+        },
+        {
+          "pattern": "uuid.UUID(...)"
+        },
+        {
+          "pattern": "UUID(...)"
+        },
+        {
+          "pattern": "os.path.basename(...)"
+        },
+        {
+          "pattern": "secure_filename(...)"
+        },
+        {
+          "pattern": "werkzeug.utils.secure_filename(...)"
+        }
+      ]
+    }
+  ]
+}

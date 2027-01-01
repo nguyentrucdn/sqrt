@@ -214,6 +214,9 @@ func finding(r result, mode model.Mode) model.Finding {
 	if (mode == model.Vet || f.Class == "E5") && f.Severity == model.High {
 		f.Severity = model.Medium // a risk to the build, not yet harm to you
 	}
+	if mode == model.Vet && f.Class == "F4" {
+		f.Severity = model.Low // housekeeping that only matters to its maintainers
+	}
 	if r.Determinations.Confidence == "High" {
 		f.Confidence = model.Confirmed
 	}

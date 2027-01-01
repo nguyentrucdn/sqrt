@@ -1,0 +1,203 @@
+{
+  "rules": [
+    {
+      "id": "py-unsafe-deserialization",
+      "mode": "taint",
+      "languages": [
+        "python"
+      ],
+      "severity": "ERROR",
+      "message": "Web input is turned into objects unsafely",
+      "metadata": {
+        "class": "B5",
+        "title": "Web input is turned into objects unsafely",
+        "why": "Some data formats can run code while they are being read.",
+        "fix": "Use a plain data format such as JSON, or a safe loader."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.args"
+                },
+                {
+                  "pattern": "$REQ.form"
+                },
+                {
+                  "pattern": "$REQ.values"
+                },
+                {
+                  "pattern": "$REQ.json"
+                },
+                {
+                  "pattern": "$REQ.data"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.files"
+                },
+                {
+                  "pattern": "$REQ.GET"
+                },
+                {
+                  "pattern": "$REQ.POST"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.COOKIES"
+                },
+                {
+                  "pattern": "$REQ.META"
+                },
+                {
+                  "pattern": "$REQ.FILES"
+                },
+                {
+                  "pattern": "$REQ.query_params"
+                },
+                {
+                  "pattern": "$REQ.path_params"
+                },
+                {
+                  "pattern": "$REQ.get_json(...)"
+                },
+                {
+                  "pattern": "$REQ.get_data(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.form(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(request|self\\.request|req|flask\\.request)$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T = $D, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T = $D, ...):\n  ..."
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^(get|post|put|patch|delete|route|api_route)$"
+              }
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "pickle.loads($C, ...)"
+                },
+                {
+                  "pattern": "pickle.load($C, ...)"
+                },
+                {
+                  "pattern": "cPickle.loads($C, ...)"
+                },
+                {
+                  "pattern": "dill.loads($C, ...)"
+                },
+                {
+                  "pattern": "marshal.loads($C)"
+                },
+                {
+                  "pattern": "jsonpickle.decode($C, ...)"
+                },
+                {
+                  "pattern": "yaml.unsafe_load($C)"
+                },
+                {
+                  "pattern": "yaml.full_load($C)"
+                },
+                {
+                  "pattern": "yaml.load($C, ...)"
+                }
+              ]
+            },
+            {
+              "pattern-not": "yaml.load($X, Loader=yaml.SafeLoader)"
+            },
+            {
+              "pattern-not": "yaml.load($X, yaml.SafeLoader)"
+            },
+            {
+              "pattern-not": "yaml.load($X, Loader=SafeLoader)"
+            },
+            {
+              "pattern-not": "yaml.load($X, Loader=yaml.CSafeLoader)"
+            },
+            {
+              "pattern-not": "yaml.load($X, Loader=CSafeLoader)"
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

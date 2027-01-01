@@ -1,0 +1,155 @@
+{
+  "rules": [
+    {
+      "id": "js-command-injection",
+      "mode": "taint",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Web input reaches a system command",
+      "metadata": {
+        "class": "B2",
+        "title": "Web input reaches a system command",
+        "why": "Someone could run their own commands on the server.",
+        "fix": "Run the program without a shell and pass the input as a separate argument."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.query"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.params"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.url"
+                },
+                {
+                  "pattern": "$REQ.originalUrl"
+                },
+                {
+                  "pattern": "$REQ.nextUrl"
+                },
+                {
+                  "pattern": "$REQ.param(...)"
+                },
+                {
+                  "pattern": "$REQ.header(...)"
+                },
+                {
+                  "pattern": "$REQ.get(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.text(...)"
+                },
+                {
+                  "pattern": "$REQ.formData(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|context)$"
+              }
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "exec($C, ...)"
+                },
+                {
+                  "pattern": "execSync($C, ...)"
+                },
+                {
+                  "pattern": "spawn($C, ...)"
+                },
+                {
+                  "pattern": "spawnSync($C, ...)"
+                },
+                {
+                  "pattern": "execa.command($C, ...)"
+                },
+                {
+                  "pattern": "spawn($P, $C, {..., shell: true, ...})"
+                },
+                {
+                  "pattern": "spawnSync($P, $C, {..., shell: true, ...})"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$CP.exec($C, ...)"
+                },
+                {
+                  "pattern": "$CP.execSync($C, ...)"
+                },
+                {
+                  "pattern": "$CP.spawn($C, ...)"
+                },
+                {
+                  "pattern": "$CP.spawnSync($C, ...)"
+                },
+                {
+                  "pattern": "$CP.spawn($P, $C, {..., shell: true, ...})"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$CP",
+                "regex": "^(cp|child|child_process|childProcess|shell|shelljs|require\\(.child_process.\\)|require\\(.node:child_process.\\))$"
+              }
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ],
+      "pattern-sanitizers": [
+        {
+          "pattern": "parseInt(...)"
+        },
+        {
+          "pattern": "parseFloat(...)"
+        },
+        {
+          "pattern": "Number(...)"
+        }
+      ]
+    }
+  ]
+}

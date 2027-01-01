@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,5 +170,14 @@ func TestErrorsAreCleaned(t *testing.T) {
 	a := app{sources: []source.Source{failingSource{}}}
 	if code := a.run(context.Background(), []string{"scan", "x"}, &o, &e); code != 2 || strings.Contains(e.String(), "\x1b") {
 		t.Errorf("code %d, stderr %q", code, e.String())
+	}
+}
+
+func TestPackOption(t *testing.T) {
+	var got []string
+	a := app{sources: source.Default(), code: func(packs []string) core.Check { got = packs; return fakeCheck{status: model.Completed} }}
+	var o, e bytes.Buffer
+	if code := a.run(context.Background(), []string{"scan", t.TempDir(), "--pack", "one", "--pack=two"}, &o, &e); code != 0 || !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("code %d, packs %q, %s", code, got, e.String())
 	}
 }

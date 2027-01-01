@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,7 +16,10 @@ import (
 	"strings"
 	"syscall"
 
+	"sqrt/internal/check/code"
 	"sqrt/internal/check/deps"
+	"sqrt/internal/check/pipelines"
+	"sqrt/internal/check/secrets"
 	"sqrt/internal/core"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
@@ -42,6 +46,7 @@ Options:
   --fail-on LEVEL          exit with 1 at low, medium, high or critical (default: high)
   --format text|json       output format (default: text)
   --output FILE            write the report to a file
+  --pack FOLDER            also use the rules in FOLDER/rules/*.yml (can be repeated)
 
 Exit codes: 0 below the --fail-on level, 1 at or above it, 2 failed or incomplete.
 `
@@ -65,6 +70,7 @@ const (
 type app struct {
 	sources []source.Source
 	checks  map[string]core.Check
+	code    func(packs []string) core.Check // the check that takes extra rule packs
 	guard   *guard.Guard
 	install func(context.Context, engine.Pin) error
 }
@@ -86,7 +92,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	m := engine.Manager{Dir: filepath.Join(cache, "sqrt", "engines"), Guard: g}
 	a := app{
 		sources: source.Default(),
-		checks:  map[string]core.Check{"dependencies": deps.New(m, g)},
+		checks: map[string]core.Check{
+			"dependencies":    deps.New(m, g),
+			"secrets":         secrets.New(m),
+			"build pipelines": pipelines.Check{Engine: m},
+		},
+		code:    func(packs []string) core.Check { return code.Check{Engine: m, Packs: packs} },
 		guard:   g,
 		install: m.Install,
 	}
@@ -132,6 +143,7 @@ func (e usageError) Error() string { return string(e) }
 
 type options struct {
 	target, mode, failOn, format, output string
+	packs                                []string
 }
 
 func parseScan(args []string) (options, error) {
@@ -142,6 +154,7 @@ func parseScan(args []string) (options, error) {
 	fs.StringVar(&o.failOn, "fail-on", "high", "")
 	fs.StringVar(&o.format, "format", "text", "")
 	fs.StringVar(&o.output, "output", "", "")
+	fs.Func("pack", "", func(s string) error { o.packs = append(o.packs, s); return nil })
 	var targets []string
 	for len(args) > 0 { // flag stops at the first target, so continue after it
 		if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
@@ -190,7 +203,12 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	if mode == "" {
 		mode = source.DefaultMode(s.Target.Kind)
 	}
-	r := core.Scan(ctx, s, mode, a.checks)
+	checks := map[string]core.Check{}
+	maps.Copy(checks, a.checks)
+	if a.code != nil {
+		checks["code flaws"] = a.code(o.packs)
+	}
+	r := core.Scan(ctx, s, mode, checks)
 	if ctx.Err() != nil {
 		return exitFailed, errors.New("stopped")
 	}
