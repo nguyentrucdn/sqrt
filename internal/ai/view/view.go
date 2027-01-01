@@ -32,6 +32,7 @@ const (
 	maxFiles   = 50000
 	maxKept    = 64 << 20 // bytes of prepared text kept in memory
 	maxSearch  = 20 * time.Second
+	maxAsk     = 20 * time.Second
 )
 
 // View is the part of a snapshot that an AI may see.
@@ -41,9 +42,11 @@ type View struct {
 	real    map[string]string // shown name to real path
 	secrets map[string]map[int]bool
 	skipped int // files of installed packages
+	extra   int // files beyond the limit
 
 	mu     sync.Mutex
 	kept   map[string][]string
+	hid    map[string]int // lines changed in each file
 	size   int
 	opened map[string]bool
 }
@@ -54,7 +57,7 @@ func Open(ctx context.Context, root string, secrets []model.Location) (*View, er
 	if err != nil {
 		return nil, err
 	}
-	v := &View{root: r, real: map[string]string{}, secrets: map[string]map[int]bool{}, kept: map[string][]string{}, opened: map[string]bool{}}
+	v := &View{root: r, real: map[string]string{}, secrets: map[string]map[int]bool{}, kept: map[string][]string{}, hid: map[string]int{}, opened: map[string]bool{}}
 	for _, l := range secrets {
 		if v.secrets[l.File] == nil {
 			v.secrets[l.File] = map[int]bool{}
@@ -75,7 +78,8 @@ func Open(ctx context.Context, root string, secrets []model.Location) (*View, er
 			v.skipped++
 			return nil
 		case len(v.real) >= maxFiles:
-			return fs.SkipAll
+			v.extra++
+			return nil
 		}
 		name := visible(p)
 		if _, twice := v.real[name]; !twice {
@@ -102,6 +106,19 @@ func (v *View) Opened() int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return len(v.opened)
+}
+
+// Extra returns how many files were left out because there are too many.
+func (v *View) Extra() int { return v.extra }
+
+// Hidden returns how many lines of the opened files were changed to hide a secret.
+func (v *View) Hidden() (n int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for name := range v.opened {
+		n += v.hid[name]
+	}
+	return n
 }
 
 // visible writes out characters that a person would not see.
@@ -169,27 +186,31 @@ func (v *View) lines(name string) ([]string, error) {
 }
 
 func (v *View) prepare(name string, b []byte) []string {
-	text := strings.ReplaceAll(strings.ToValidUTF8(string(b), "�"), "\r\n", "\n")
+	text := sameEnds(strings.ToValidUTF8(string(b), "�"))
 	ls := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	redact(v.real[name], ls, v.secrets[v.real[name]])
+	changed := redact(v.real[name], ls, v.secrets[v.real[name]])
 	size := 0
 	for i, l := range ls {
-		if len(l) > maxLine {
-			r := []rune(l)
-			if extra := len(r) - maxLine; extra > 0 {
-				l = string(r[:maxLine]) + fmt.Sprintf(" … (%d more characters)", extra)
-			}
-		}
 		ls[i] = visible(l)
 		size += len(ls[i])
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.hid[name] = changed
 	if v.size+size <= maxKept {
 		v.kept[name] = ls
 		v.size += size
 	}
 	return ls
+}
+
+// sameEnds makes every kind of line end the same. A program reads code after a lone
+// carriage return as a new line, so the AI must too.
+func sameEnds(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // Reader is one conversation's access. It remembers what was shown.
@@ -200,6 +221,9 @@ type Reader struct {
 
 // Reader starts a new conversation's access.
 func (v *View) Reader() *Reader { return &Reader{v: v, shown: map[string]map[int]bool{}} }
+
+// Any reports whether this conversation was shown any part of a file.
+func (r *Reader) Any() bool { return len(r.shown) > 0 }
 
 func (r *Reader) show(name string, line int) {
 	if r.shown[name] == nil {
@@ -218,8 +242,9 @@ func tidy(name string) string {
 	return strings.TrimPrefix(path.Clean(filepath.ToSlash(name)), "./")
 }
 
-// Read returns numbered lines. A count of 0 means as many as allowed.
-func (r *Reader) Read(name string, start, count int) (string, error) {
+// Read returns numbered lines. A count of 0 means as many as allowed. Long lines are
+// shown from the given character on.
+func (r *Reader) Read(name string, start, count, from int) (string, error) {
 	name = tidy(name)
 	ls, err := r.v.lines(name)
 	if err != nil {
@@ -236,7 +261,19 @@ func (r *Reader) Read(name string, start, count int) (string, error) {
 	fmt.Fprintf(&b, "%s has %d lines\n", name, len(ls))
 	n := start
 	for ; n <= len(ls) && n < start+count && b.Len() < maxAnswer; n++ {
-		fmt.Fprintf(&b, "%d: %s\n", n, ls[n-1])
+		l := ls[n-1]
+		if from > 0 || len(l) > maxLine {
+			rs := []rune(l)
+			at := min(max(from, 0), len(rs))
+			to := min(at+maxLine, len(rs))
+			if l = string(rs[at:to]); at > 0 {
+				l = "… " + l
+			}
+			if to < len(rs) {
+				l += fmt.Sprintf(" … (%d more characters; to see them, read line %d from character %d)", len(rs)-to, n, to)
+			}
+		}
+		fmt.Fprintf(&b, "%d: %s\n", n, l)
 		r.show(name, n)
 	}
 	if n <= len(ls) {
@@ -318,6 +355,12 @@ func (r *Reader) Search(ctx context.Context, pattern, files string) (string, err
 	if err != nil {
 		re = regexp.MustCompile(regexp.QuoteMeta(pattern))
 	}
+	// The quick test reads a whole file, where ^ and $ must still mean a line. It cannot
+	// find our own marks, so it is left out for patterns that could mean those.
+	quick, err := regexp.Compile("(?m:" + re.String() + ")")
+	if err != nil || strings.ContainsAny(pattern, "[<") || strings.Contains(pattern, "U+") || strings.Contains(pattern, "hidden") || strings.Contains(pattern, `\A`) || strings.Contains(pattern, `\z`) {
+		quick = nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, maxSearch)
 	defer cancel()
 	var b strings.Builder
@@ -337,7 +380,7 @@ func (r *Reader) Search(ctx context.Context, pattern, files string) (string, err
 			unread = append(unread, name)
 			continue
 		}
-		if !re.Match(raw) { // quick, before hiding secrets
+		if quick != nil && !quick.MatchString(sameEnds(string(raw))) {
 			continue
 		}
 		ls, err := r.v.lines(name)
@@ -353,8 +396,10 @@ func (r *Reader) Search(ctx context.Context, pattern, files string) (string, err
 				continue
 			}
 			found++
-			if rs := []rune(l); len(rs) > 300 {
-				l = string(rs[:300]) + "…"
+			if len(l) > 400 { // show the part around the match
+				at := re.FindStringIndex(l)
+				from, to := max(0, at[0]-150), min(len(l), at[0]+250)
+				l = "… " + strings.ToValidUTF8(l[from:to], "") + fmt.Sprintf(" … (at character %d of a long line)", len([]rune(l[:at[0]])))
 			}
 			fmt.Fprintf(&b, "%s:%d: %s\n", name, i+1, l)
 			r.show(name, i+1)
@@ -382,6 +427,7 @@ func (r *Reader) Search(ctx context.Context, pattern, files string) (string, err
 
 var (
 	spaces = regexp.MustCompile(`\s+`)
+	marks  = regexp.MustCompile(`\[hidden\]( this line holds a secret)?|<U\+[0-9A-F]+>`)
 	number = regexp.MustCompile(`^\s*\d+:( |$)`)
 )
 
@@ -410,7 +456,7 @@ func (r *Reader) Quote(name string, line int, quote string) (int, string, error)
 			want = append(want, l)
 		}
 	}
-	if len(want) == 0 || len(strings.ReplaceAll(strings.Join(want, ""), " ", "")) < minQuote {
+	if len(strings.ReplaceAll(marks.ReplaceAllString(strings.Join(want, ""), ""), " ", "")) < minQuote {
 		return 0, "", errors.New("the quote is too short")
 	}
 	if len(want) > maxQuoteLines {
@@ -461,26 +507,49 @@ func (r *Reader) Quote(name string, line int, quote string) (int, string, error)
 			return 0, "", fmt.Errorf("that quote is at lines %s of %s, not at line %d", strings.Trim(fmt.Sprint(places[:min(len(places), 10)]), "[]"), name, line)
 		}
 	}
+	// Part of a line can say the opposite of the whole, so the report shows all of it.
+	if whole := squash(ls[line-1]); len(want) == 1 && len(whole) <= 200 {
+		return line, whole, nil
+	}
 	return line, strings.Join(want, " "), nil
 }
 
-// Has reports whether a file with a matching name contains matching text. Either may be nil.
-func (v *View) Has(ctx context.Context, name, text *regexp.Regexp) (bool, error) {
+// Question asks whether a file with a matching name contains matching text. Either may be nil.
+type Question struct{ Name, Text *regexp.Regexp }
+
+// Ask answers all questions in one pass over the files. When time runs out, the rest are
+// answered with yes, so that nothing is left out by mistake.
+func (v *View) Ask(ctx context.Context, qs []Question) ([]bool, error) {
+	yes := make([]bool, len(qs))
+	left := len(qs)
+	end := time.Now().Add(maxAsk)
 	for _, n := range v.names {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return nil, ctx.Err()
 		}
-		if name != nil && !name.MatchString(n) {
-			continue
+		if left == 0 {
+			return yes, nil
 		}
-		if text == nil {
-			return true, nil
-		}
-		if b, err := v.raw(n); err == nil && text.Match(b) {
-			return true, nil
+		var text string
+		var loaded bool
+		for i, q := range qs {
+			if yes[i] || q.Name != nil && !q.Name.MatchString(n) {
+				continue
+			}
+			if q.Text != nil {
+				if !loaded {
+					b, _ := v.raw(n)
+					text, loaded = string(b[:min(len(b), 200<<10)]), true
+				}
+				if time.Now().Before(end) && !q.Text.MatchString(text) {
+					continue
+				}
+			}
+			yes[i] = true
+			left--
 		}
 	}
-	return false, nil
+	return yes, nil
 }
 
 // Name returns the real path of a shown file name.

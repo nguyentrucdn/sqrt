@@ -13,6 +13,7 @@ type compatibleChat struct {
 	body     object
 	messages []object
 	sent     int // bytes of text so far
+	before   int // the same, at the last answer
 	seen     int // tokens the service has already read
 }
 
@@ -91,9 +92,17 @@ func (c *compatibleChat) Next(ctx context.Context) (a Answer, err error) {
 		return a, errors.New("the AI service gave an answer that cannot be read")
 	}
 	m, reason, prompt := r.Choices[0].Message, r.Choices[0].Reason, r.Usage.Prompt
+	if reason == "" && m.Content == "" && len(m.Calls) == 0 && m.Refusal == "" {
+		return a, errors.New("the AI service gave an empty answer")
+	}
+	if prompt == 0 { // it does not count, so the limit needs an estimate
+		prompt = c.sent / 3
+		r.Usage.Output = len(m.Content)/3 + 100*len(m.Calls)
+	}
 	// Some services silently drop the oldest text when it does not fit. Code and
 	// English take at most about 6 bytes for a token.
-	a.Forgot = prompt > 0 && (prompt < c.sent/12 || prompt < c.seen)
+	a.Forgot = prompt < c.sent/12 || prompt < c.seen || c.seen > 0 && prompt-c.seen < (c.sent-c.before)/12
+	c.before = c.sent
 	known := r.Usage.Details.Cached
 	if c.client.Local() {
 		known = max(known, min(c.seen, prompt))

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,21 +61,22 @@ type talk struct {
 	claim    func(model.Finding) bool
 	more     func(provider.Call) (string, error) // replaces report_finding
 	found    []model.Finding
-	rejected int
+	rejected map[string]int // reasons
 	used     int
 	problem  string // why it ended early
 }
 
 // Review adds what the AI finds to out. found and coverage come from the fixed checks.
-func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode, found []model.Finding, coverage []model.Coverage, out model.Sink) error {
+func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode, done model.ScanResult, out model.Sink) error {
+	found := done.Findings
 	note := func(st model.Status, format string, args ...any) {
 		out.AddCoverage(model.Coverage{Part: part, Status: st, Detail: fmt.Sprintf(format, args...)})
 	}
-	if mode == model.Own && !searched(coverage) {
+	if private(s, mode) && !searched(done.Coverage) {
 		note(model.Skipped, "not done: the search for secrets did not finish, so your code was not sent")
 		return nil
 	}
-	v, err := view.Open(ctx, s.Root, secrets(found))
+	v, err := view.Open(ctx, s.Root, secrets(done))
 	if err != nil {
 		return err
 	}
@@ -97,15 +99,15 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	}
 
 	var mu sync.Mutex
-	taken := map[string]bool{}
+	taken := map[string]int{} // the highest severity reported there
 	claim := func(f model.Finding) bool {
 		mu.Lock()
 		defer mu.Unlock()
-		k := fmt.Sprintf("%s:%d", f.Location.File, f.Location.Line)
-		if taken[k] {
+		k := fmt.Sprintf("%s:%d:%s", f.Location.File, f.Location.Line, f.Class)
+		if taken[k] >= f.Severity.Rank() {
 			return false
 		}
-		taken[k] = true
+		taken[k] = f.Severity.Rank()
 		return true
 	}
 	for _, f := range found {
@@ -117,7 +119,7 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	slots := make(chan bool, max(1, r.Together))
 	var wg sync.WaitGroup
 	for i, b := range books {
-		talks[i] = &talk{book: b, reader: v.Reader(), claim: claim}
+		talks[i] = &talk{book: b, reader: v.Reader(), claim: claim, rejected: map[string]int{}}
 		wg.Go(func() {
 			slots <- true
 			defer func() { <-slots }()
@@ -134,37 +136,63 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 		return ctx.Err()
 	}
 
-	used, rejected := 0, 0
-	var done []string
+	used, rejected := 0, map[string]int{}
+	var finished []string
 	for _, t := range talks {
 		for _, f := range t.found {
 			out.AddFinding(f)
 		}
 		used += t.used
-		rejected += t.rejected
+		for why, n := range t.rejected {
+			rejected[why] += n
+		}
+		if t.problem == "" && !t.reader.Any() {
+			t.problem = "it stopped without opening a file"
+		}
 		if t.problem != "" {
 			note(model.Skipped, "%s: %s", t.book.Title, t.problem)
 		} else {
-			done = append(done, t.book.Title)
+			finished = append(finished, t.book.Title)
 		}
 	}
-	if rejected > 0 {
-		note(model.Completed, "%d of its reports were refused, mostly because the quote was not in the file", rejected)
+	if len(finished) > 0 {
+		note(model.Completed, "%s looked for: %s", r.Provider.Name(), strings.Join(finished, "; "))
 	}
-	if len(done) > 0 {
-		note(model.Completed, "%s looked for: %s", r.Provider.Name(), strings.Join(done, "; "))
+	note(model.Completed, "it opened %d of %d files and used about %s tokens. If it found nothing, that proves nothing", v.Opened(), len(v.Files())+v.Extra(), thousands(used))
+	for _, why := range slices.Sorted(maps.Keys(rejected)) {
+		note(model.Completed, "reports refused because they %s: %d", strings.Replace(why, "incomplete", "were incomplete", 1), rejected[why])
 	}
-	note(model.Completed, "it opened %d of %d files and used about %d,000 tokens. If it found nothing, that proves nothing", v.Opened(), len(v.Files()), (used+999)/1000)
+	if n := v.Extra(); n > 0 {
+		note(model.Skipped, "%d files could not be offered to it, because there are too many", n)
+	}
+	if n := v.Hidden(); n > 0 {
+		note(model.Skipped, "it could not fully see %d lines, because they may hold secrets. Code can hide there", n)
+	}
 	return nil
 }
 
-func secrets(found []model.Finding) (out []model.Location) {
-	for _, f := range found {
+// private reports whether the target may hold secrets of the person who scans it. A
+// folder on their computer can, whatever mode they chose.
+func private(s *model.Snapshot, mode model.Mode) bool {
+	return mode == model.Own || s.Target.Kind == "folder"
+}
+
+// secrets returns the places to hide, including those the project chose to ignore.
+func secrets(done model.ScanResult) []model.Location {
+	out := slices.Clone(done.Hidden)
+	for _, f := range done.Findings {
 		if f.Class == "D1" {
 			out = append(out, f.Location)
 		}
 	}
 	return out
+}
+
+func thousands(n int) string {
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000/100*100)
 }
 
 // searched reports whether the secrets check finished.
@@ -238,8 +266,16 @@ func (t *talk) hold(ctx context.Context, p provider.Provider, share int, start p
 			a.Calls = slices.DeleteFunc(a.Calls, func(c provider.Call) bool { return c.Name != "report_finding" && c.Name != "record_route" })
 		}
 		var rs []provider.Result
+		// One token is rarely more than four characters of code. Several calls at once
+		// may not read more than there is room for.
+		room := max(share-t.used, 1500) * 3
 		for _, call := range a.Calls {
+			if room <= 0 && call.Name != "report_finding" {
+				rs = append(rs, provider.Result{ID: call.ID, Text: "not done: too much was asked for at once", Failed: true})
+				continue
+			}
 			text, err := t.run(ctx, call)
+			room -= len(text)
 			if err != nil {
 				text = err.Error()
 			}

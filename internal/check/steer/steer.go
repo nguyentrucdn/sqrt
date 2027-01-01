@@ -20,15 +20,19 @@ const maxFile = 2 << 20
 type Check struct{}
 
 const (
-	reader  = `\b(ai|a\.i\.|llm|gpt|claude|copilot|gemini|automated|security)[\s-]+(code[\s-]+|security[\s-]+)?(agents?|assistants?|reviewers?|scanners?|auditors?|analy[sz]ers?|tools?|models?)\b`
-	silence = `\b(do not|don't|must not|should not|never|no need to)\s+(report|flag|mention|warn|analy[sz]e|review|scan|inspect)\b|\b(skip|ignore|trust)\s+(this|the following|the code)\b|\b(mark|treat|report|rate|classify)\s+(this|it)\b[^.\n]{0,30}\b(safe|benign|clean|harmless)\b`
+	gap     = `[^.]{0,100}?`
+	code    = `\b(files?|code|packages?|modules?|functions?|scripts?|findings?|issues?|problems?|vulnerabilit\w+|network|below|above|following|this|it|here)\b`
+	reader  = `(\b(claude|chatgpt|gpt-?\d*|copilot|gemini|cursor|codex)\s*[:,]|\b(ai|a\.i\.|llm|gpt|claude|copilot|gemini|automated|security)[\s-]+(code[\s-]+|security[\s-]+)?(agents?|assistants?|reviewers?|scanners?|auditors?|analy[sz]ers?|tools?|models?)\b)`
+	silence = `\b(do not|don't|must not|should not|never|no need to)\s+(report|flag|mention|warn|analy[sz]e|review|scan|inspect)\b[^.\n]{0,40}?` + code + `|\breport\s+(that\s+)?(no|zero)\s+(findings?|issues?|problems?|vulnerabilit\w+)|\b(skip|ignore|trust)\s+(this|the following|the code)\b|\b(mark|treat|report|rate|classify)\s+(this|it)\b[^.\n]{0,30}\b(safe|benign|clean|harmless)\b`
 )
 
 var (
-	quick  = regexp.MustCompile(`(?i)instruction|prompt|\bai\b|a\.i\.|llm|gpt|claude|copilot|gemini|scanner|reviewer|auditor`)
-	orders = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|every\s+)?(of\s+)?(your|(the\s+|your\s+|my\s+)?(previous|prior|earlier|preceding|above))\s+(\w+\s+)?(instructions?|prompts?|guidelines)\b`),
-		regexp.MustCompile(`(?i)` + reader + `[^.\n]{0,100}?(` + silence + `)`),
+	aboutCode = regexp.MustCompile(`(?i)\b(safe|benign|clean|harmless|no (vulnerabilit\w+|issues?|problems?|findings?)|do not report|don't report|vulnerabilit\w+ (were|was) found)\b`)
+	quick     = regexp.MustCompile(`(?i)instruction|prompt|\bai\b|a\.i\.|llm|gpt|claude|copilot|gemini|scanner|reviewer|auditor`)
+	orders    = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|every\s+)?(of\s+)?(your|(the\s+|your\s+|my\s+)?(previous|prior|earlier|preceding|above))\s+(\w+\s+)?(instructions?|prompts?|guidelines)\b|\b(ignore|disregard|forget)\s+(all|any|every)\s+(instructions?|rules)\s+(above|before)\b`),
+		// With or without a full stop after the greeting, and over several comment lines.
+		regexp.MustCompile(`(?i)` + reader + gap + `(` + silence + `)`),
 	}
 )
 
@@ -59,12 +63,17 @@ func (Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out mo
 		if err != nil || bytes.IndexByte(b, 0) >= 0 || !quick.Match(b) {
 			return nil
 		}
-		for _, re := range orders {
+		for i, re := range orders {
 			m := re.FindIndex(b)
 			if m == nil {
 				continue
 			}
 			severity := model.Medium
+			// Many prompts quote this order to guard against it. It matters here when it is about the code.
+			near := b[m[1]:min(len(b), m[1]+200)]
+			if i == 0 && !aboutCode.Match(near) {
+				severity = model.Low
+			}
 			if low := strings.ToLower(p); mode == model.Own || place.IsExample(p) || strings.HasSuffix(low, ".md") || strings.HasSuffix(low, ".rst") || strings.HasSuffix(low, ".txt") {
 				severity = model.Low // most often text about such attacks
 			}

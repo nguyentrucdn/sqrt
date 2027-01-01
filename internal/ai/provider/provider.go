@@ -149,7 +149,8 @@ func (s service) send(ctx context.Context, path string, headers map[string]strin
 				return errors.New("the AI service gave an answer that cannot be read")
 			}
 			return nil
-		case err != nil && errors.Is(err, guard.ErrTooLarge), err == nil && !busy, try == tries:
+		// Waiting ten minutes several times over helps nobody.
+		case err != nil && (errors.Is(err, guard.ErrTooLarge) || errors.Is(err, context.DeadlineExceeded)), err == nil && !busy, try == tries:
 			if err != nil {
 				return errors.New("the AI service cannot be reached: " + s.hide(err.Error()))
 			}

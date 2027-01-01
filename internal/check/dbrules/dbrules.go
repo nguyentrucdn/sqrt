@@ -84,7 +84,14 @@ func (Check) Run(ctx context.Context, s *model.Snapshot, _ model.Mode, out model
 	if supabase {
 		// Migrations are named by time, so their names give the order.
 		slices.SortStableFunc(sql, func(a, b file) int { return strings.Compare(path.Base(a.name), path.Base(b.name)) })
-		c.supabase(sql)
+		// Other databases can live in the same repository.
+		if in := slices.DeleteFunc(slices.Clone(sql), func(f file) bool { return !supabasePath.MatchString(strings.ToLower(f.name)) }); len(in) > 0 {
+			sql = in
+		}
+		c.supabase(ctx, sql)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 	}
 	done := model.Coverage{Part: part, Status: model.Completed}
 	if c.read > 0 {
@@ -141,7 +148,15 @@ func (c *scan) openRead(file string, line int, severity model.Level, evidence st
 		"If the data is private, compare its owner with the logged-in user in the rule.")
 }
 
-func lineAt(text string, at int) int { return 1 + strings.Count(text[:at], "\n") }
+// lineCounter returns line numbers for rising positions without starting over each time.
+func lineCounter(text string) func(at int) int {
+	line, last := 1, 0
+	return func(at int) int {
+		line += strings.Count(text[last:at], "\n")
+		last = at
+		return line
+	}
+}
 
 // blank replaces text by spaces but keeps line breaks, so positions stay right.
 func blank(s string) string {

@@ -2,7 +2,7 @@
 
 An open-source security scanner. Use it to check **your own app**, or to check **an app before you use it**.
 
-> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It does **not** yet test a running app. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
+> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It can also test your running app, to prove whether one user can open another user's data. It does **not** yet test a running app for anything else. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -41,6 +41,22 @@ Fixed rules cannot understand what an app is for. An AI can, but it makes mistak
 - "The AI found nothing" is never a pass. Code under review can contain text that misleads it.
 - A local model is private and free, but slower and weaker. Give it a context of 32,000 tokens or more.
 
+## Can one user see another user's data?
+
+This is one of the most common serious mistakes in web apps, and only a running app can prove it. Start your app on your own computer with two ordinary test users, each with some data of their own. Then:
+
+```
+export SQRT_A_TOKEN=...  SQRT_B_TOKEN=...      # or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD
+./bin/sqrt access ./my-app --url http://localhost:3000
+```
+
+The first run writes `sqrt-access.json`: the routes it found and a guess of who may use each one. Correct it, set `confirmed` to `true`, and run again. It then opens user A's items as user B and as a stranger, and compares what comes back.
+
+- It only talks to apps on this computer and follows no redirects.
+- It only reads, but some apps change data on reading too. **Use a test database.** With `--allow-writes` it also tries changes that you wrote in the map. It never deletes.
+- Routes are found for Express, Next.js, Flask, FastAPI, Django, Spring, Rails, Laravel, ASP.NET and Go, and from OpenAPI files. For anything else, set up AI review or add routes by hand.
+- Everything it could not test is listed with the reason. "Not tested" is not "safe".
+
 ## How it protects you
 
 - It never runs the target's code and never calls `npm` or `pip`.
@@ -74,11 +90,12 @@ There is no usage tracking, and no code is sent anywhere unless you set up AI re
 
 ```
 go vet ./... && go test -race ./...
+go test -tags apps ./test                 # two-user test on sample apps
 go test -tags engine ./packs              # tests the code rules, after setup
 go test -tags live ./test -parallel 4     # uses real services
 ```
 
-To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. See [packs/review](packs/review/playbooks) for examples.
+To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. To teach `sqrt access` a web framework, add `my-pack/framework.json`, as in [packs/express](packs/express/framework.json). No Go code is needed. See [packs/review](packs/review/playbooks) for examples.
 
 To measure a model on our samples:
 

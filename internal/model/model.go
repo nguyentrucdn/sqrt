@@ -113,6 +113,9 @@ type ScanResult struct {
 	Incomplete    bool              `json:"incomplete"`
 	Ignored       int               `json:"ignored"`
 	Tools         map[string]string `json:"tools"`
+	// Hidden holds places with a secret that the project chose to ignore. They are
+	// not shown, but must not be sent anywhere either.
+	Hidden []Location `json:"-"`
 }
 
 // Sink receives results. Parts can add to it but never remove from it.
@@ -121,3 +124,6 @@ type Sink interface {
 	AddCoverage(Coverage)
 	AddIgnored(n int)
 }
+
+// Hider is a sink that also remembers places which must not leave this computer.
+type Hider interface{ AddHidden(Location) }

@@ -21,7 +21,7 @@ type Check interface {
 // Reviewer looks at the target after the checks, knowing what they found. What it adds
 // is a suspicion, whatever it claims.
 type Reviewer interface {
-	Review(ctx context.Context, s *model.Snapshot, mode model.Mode, found []model.Finding, coverage []model.Coverage, out model.Sink) error
+	Review(ctx context.Context, s *model.Snapshot, mode model.Mode, done model.ScanResult, out model.Sink) error
 }
 
 // suspicions limits what a reviewer can say: it cannot confirm, mark as malicious,
@@ -54,6 +54,9 @@ func (s sink) AddCoverage(c model.Coverage) {
 }
 
 func (s sink) AddIgnored(n int) { s.r.Ignored += n }
+
+// AddHidden remembers a place that must not leave this computer.
+func (s sink) AddHidden(l model.Location) { s.r.Hidden = append(s.r.Hidden, l) }
 
 var link = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)(?:\S*@)?([^\s/?#"',)]*)\S*`)
 
@@ -88,12 +91,14 @@ func Scan(ctx context.Context, s *model.Snapshot, mode model.Mode, checks map[st
 		r.Findings = append(r.Findings, part.Findings...)
 		r.Coverage = append(r.Coverage, part.Coverage...)
 		r.Ignored += part.Ignored
+		r.Hidden = append(r.Hidden, part.Hidden...)
 	}
 	slices.SortFunc(r.Findings, compareFindings)
 	for _, v := range reviewers {
 		// A reviewer gets copies, so it cannot change what the checks found.
-		found, coverage := slices.Clone(r.Findings), slices.Clone(r.Coverage)
-		err := safely(func() error { return v.Review(ctx, s, mode, found, coverage, suspicions{out}) })
+		done := r
+		done.Findings, done.Coverage, done.Hidden = slices.Clone(r.Findings), slices.Clone(r.Coverage), slices.Clone(r.Hidden)
+		err := safely(func() error { return v.Review(ctx, s, mode, done, suspicions{out}) })
 		if err != nil {
 			suspicions{out}.AddCoverage(model.Coverage{Part: "AI review", Status: model.Failed, Detail: err.Error()})
 		}

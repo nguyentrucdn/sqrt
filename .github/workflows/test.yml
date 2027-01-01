@@ -24,6 +24,7 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race ./...
+      - run: go test -tags apps ./test # starts small sample apps on the runner
       - run: go build -o bin/sqrt ./cmd/sqrt
       - name: Live tests
         if: github.event_name == 'schedule'

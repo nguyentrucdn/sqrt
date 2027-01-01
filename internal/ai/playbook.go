@@ -125,20 +125,22 @@ func parse(file, text string) (Playbook, error) {
 
 // relevant returns the playbooks that fit the mode and the files.
 func relevant(ctx context.Context, books []Playbook, mode model.Mode, v *view.View) (out []Playbook, err error) {
+	var fits []Playbook
+	var qs []view.Question
 	for _, b := range books {
-		if b.Mode != "both" && b.Mode != string(mode) {
-			continue
+		if b.Mode == "both" || b.Mode == string(mode) {
+			fits = append(fits, b)
+			qs = append(qs, view.Question{Name: b.files, Text: b.words})
 		}
-		if b.files != nil || b.words != nil {
-			ok, err := v.Has(ctx, b.files, b.words)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				continue
-			}
+	}
+	yes, err := v.Ask(ctx, qs)
+	if err != nil {
+		return nil, err
+	}
+	for i, b := range fits {
+		if yes[i] {
+			out = append(out, b)
 		}
-		out = append(out, b)
 	}
 	if len(books) > 0 && len(v.Files()) == 0 {
 		return nil, errors.New("there are no files to read")

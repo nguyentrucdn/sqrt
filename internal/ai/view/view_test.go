@@ -34,14 +34,14 @@ func open(t *testing.T, files map[string]string, secrets ...model.Location) *Vie
 func TestReadNumbersLines(t *testing.T) {
 	v := open(t, map[string]string{"a.rb": "one\ntwo\r\nthree\n"})
 	r := v.Reader()
-	got, err := r.Read("a.rb", 2, 1)
+	got, err := r.Read("a.rb", 2, 1, 0)
 	if err != nil || got != "a.rb has 3 lines\n2: two\n… to read on, start at line 3\n" {
 		t.Errorf("%q %v", got, err)
 	}
-	if got, _ = r.Read("./a.rb", 0, 0); !strings.Contains(got, "1: one\n2: two\n3: three\n") {
+	if got, _ = r.Read("./a.rb", 0, 0, 0); !strings.Contains(got, "1: one\n2: two\n3: three\n") {
 		t.Errorf("%q", got)
 	}
-	if _, err := r.Read("a.rb", 9, 1); err == nil {
+	if _, err := r.Read("a.rb", 9, 1, 0); err == nil {
 		t.Error("there is no line 9")
 	}
 }
@@ -61,7 +61,7 @@ func TestStaysInside(t *testing.T) {
 	defer v.Close()
 	r := v.Reader()
 	for _, p := range []string{"link.txt", "folder/secret.txt", "pipe.txt", "../secret.txt", outside, "", ".", "/etc/passwd", "a.txt\x00"} {
-		if got, err := r.Read(p, 1, 10); err == nil {
+		if got, err := r.Read(p, 1, 10, 0); err == nil {
 			t.Errorf("read %q: %q", p, got)
 		}
 	}
@@ -87,7 +87,7 @@ func TestSecretsNeverLeave(t *testing.T) {
 	r := v.Reader()
 	all := r.List("", "")
 	for name := range files {
-		got, err := r.Read(name, 1, 100)
+		got, err := r.Read(name, 1, 100, 0)
 		all += got + fmt.Sprint(err)
 	}
 	for _, p := range []string{".", "s3cret", "MII", "hunter", "Zq9"} {
@@ -104,14 +104,14 @@ func TestSecretsNeverLeave(t *testing.T) {
 			t.Errorf("%s should be shown", s)
 		}
 	}
-	if _, err := r.Read(".env", 1, 1); err == nil || !strings.Contains(err.Error(), "secrets") {
+	if _, err := r.Read(".env", 1, 1, 0); err == nil || !strings.Contains(err.Error(), "secrets") {
 		t.Errorf("%v", err)
 	}
 }
 
 func TestHiddenCharactersAreVisible(t *testing.T) {
 	v := open(t, map[string]string{"a.md": "hi\u200bthere \u202eabc\x1b[31m\ttab\n"})
-	got, _ := v.Reader().Read("a.md", 1, 1)
+	got, _ := v.Reader().Read("a.md", 1, 1, 0)
 	if !strings.Contains(got, "1: hi<U+200B>there <U+202E>abc<U+001B>[31m\ttab\n") {
 		t.Errorf("%q", got)
 	}
@@ -125,14 +125,14 @@ func TestLimits(t *testing.T) {
 		"huge.txt": strings.Repeat("0123456789abcde\n", 300000),
 	})
 	r := v.Reader()
-	if got, err := r.Read("long.js", 1, 10); err != nil || len(got) > 5000 || !strings.Contains(got, "more characters") || !strings.Contains(got, "2: end") {
+	if got, err := r.Read("long.js", 1, 10, 0); err != nil || len(got) > 5000 || !strings.Contains(got, "more characters") || !strings.Contains(got, "2: end") {
 		t.Errorf("%d %v", len(got), err)
 	}
-	if got, _ := r.Read("many.txt", 1, 99999); strings.Count(got, "\n") > maxLines+3 || !strings.Contains(got, "start at line 401") {
+	if got, _ := r.Read("many.txt", 1, 99999, 0); strings.Count(got, "\n") > maxLines+3 || !strings.Contains(got, "start at line 401") {
 		t.Errorf("%d lines", strings.Count(got, "\n"))
 	}
 	for _, p := range []string{"bin.dat", "huge.txt"} {
-		if _, err := r.Read(p, 1, 1); err == nil {
+		if _, err := r.Read(p, 1, 1, 0); err == nil {
 			t.Errorf("read %s", p)
 		}
 	}
@@ -202,7 +202,7 @@ func TestListIsShort(t *testing.T) {
 func TestQuotes(t *testing.T) {
 	v := open(t, map[string]string{"a.php": "<?php\n$x = $_GET['id'];\nrun($x);\nelse\nrun($x);\n  last( 1 );\n", "b.php": "never opened\n"})
 	r := v.Reader()
-	r.Read("a.php", 1, 5)
+	r.Read("a.php", 1, 5, 0)
 	for _, tt := range []struct {
 		file  string
 		line  int
@@ -237,5 +237,82 @@ func TestQuotes(t *testing.T) {
 	}
 	if v.Opened() != 2 {
 		t.Errorf("%d opened", v.Opened())
+	}
+}
+
+func TestMoreSecrets(t *testing.T) {
+	files := map[string]string{
+		"a.cs":            "var a = \"Server=db;User Id=sa;Password=Hunter2Real!;\";\nvar b = \"host=db user=app password=Hunter2Real! x=1\";\n",
+		"b.js":            "if (password === 'Hunter2Real!') ok()\nconst pass=\"Hunter2Real!\"\nfetch(\"https://x.org/?api_key=Hunter2Real1\")\nh = \"Basic YWRtaW46SHVudGVyMlJlYWw=\"\n",
+		"c.sql":           "CREATE USER app WITH PASSWORD 'Hunter2Real!';\n",
+		"d.py":            "password = \"\"\"\nHunter2Real!\n\"\"\"\nafter = 1\nsecret = (\n    'Hunter2Real!'\n)\n",
+		"e.yml":           "db:\n  pass: Hunter2Real!\n  password: |\n    Hunter2Real!\n    Hunter2Real!\n  host: visible-host\n  token:\n    Hunter2Real!\n",
+		"f.xml":           "<a><password>Hunter2Real!</password><host>visible-host</host></a>\n",
+		"g.go":            "x := \"postgres://app:Hunter2/Real!@db/x\"\nk := \"4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318\"\n",
+		"h.ts":            "const u = 'http://localhost:3000/path/@scope'\nconst token = process.env.TOKEN\ntype Secret = { password: string, token: string }\n",
+		".env-production": "A=Hunter2Real!", "env.production": "A=Hunter2Real!", ".my.cnf": "A=Hunter2Real!", "kubeconfig": "A=Hunter2Real!",
+		"x/terraform.tfstate.backup": "A=Hunter2Real!", "x/terraform.tfvars.json": "A=Hunter2Real!",
+	}
+	r := open(t, files).Reader()
+	all := ""
+	for name := range files {
+		got, _ := r.Read(name, 1, 100, 0)
+		all += got
+	}
+	for _, s := range []string{"Hunter2", "YWRtaW46", "4c0883a6", "Real!"} {
+		if strings.Contains(all, s) {
+			t.Errorf("%s was shown:\n%s", s, all)
+		}
+	}
+	for _, s := range []string{"after = 1", "host: visible-host", "<host>visible-host", "localhost:3000/path/@scope", "process.env.TOKEN", "password: string, token: string", "if (password ==="} {
+		if !strings.Contains(all, s) {
+			t.Errorf("%s should be shown:\n%s", s, all)
+		}
+	}
+}
+
+func TestCodeCannotHide(t *testing.T) {
+	far := strings.Repeat("x=1;", 2000) + "evil_far();"
+	r := open(t, map[string]string{
+		"a.js": "// -----BEGIN PRIVATE KEY\nevil_one();\nevil_two(1);\n",
+		"b.js": "evil_three(); // -----BEGIN PRIVATE KEY-----\n",
+		"c.js": "run({ token: \"require('child_process').exec('evil_four')\" })\n",
+		"d.js": far + "\n",
+		"e.js": "ok()\revil_five()\r",
+	}).Reader()
+	all := ""
+	for _, n := range []string{"a.js", "b.js", "c.js", "d.js", "e.js"} {
+		got, _ := r.Read(n, 1, 100, 0)
+		all += got
+	}
+	got, _ := r.Read("d.js", 1, 1, 7900)
+	all += got
+	for _, s := range []string{"evil_one", "evil_two", "evil_three", "evil_four", "evil_far", "2: evil_five"} {
+		if !strings.Contains(all, s) {
+			t.Errorf("%s was hidden:\n%.3000s", s, all)
+		}
+	}
+	if got, _ := r.Search(context.Background(), "evil_far", ""); !strings.Contains(got, "d.js:1") || !strings.Contains(got, "evil_far") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestSearchAnchorsAndMarks(t *testing.T) {
+	r := open(t, map[string]string{"a.go": "package a\n\nimport \"os\"\n\nfunc Foo() {}\r\nvar x\u200b = 1\n"}).Reader()
+	for _, p := range []string{"^import", "^func Foo", `\{\}$`, "x<U.200B>", "^var"} {
+		if got, err := r.Search(context.Background(), p, ""); err != nil || !strings.Contains(got, "a.go:") {
+			t.Errorf("%s: %s %v", p, got, err)
+		}
+	}
+}
+
+func TestQuotesShowTheWholeLine(t *testing.T) {
+	r := open(t, map[string]string{"a.py": "# never call eval(user_input) here\npassword = 'Hunter2Real'\n"}).Reader()
+	r.Read("a.py", 1, 9, 0)
+	if _, text, _ := r.Quote("a.py", 1, "eval(user_input)"); text != "# never call eval(user_input) here" {
+		t.Errorf("%q", text)
+	}
+	if _, _, err := r.Quote("a.py", 2, "[hidden]"); err == nil {
+		t.Error("our own mark proves nothing")
 	}
 }

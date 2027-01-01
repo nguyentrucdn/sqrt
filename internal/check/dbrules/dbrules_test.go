@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"sqrt/internal/model"
 )
@@ -69,6 +70,17 @@ func TestSupabase(t *testing.T) {
 		{"owner", map[string]string{m + "1.sql": "create policy p on n for all using ((select auth.uid()) = owner);"}, ""},
 		{"rule removed", map[string]string{m + "1.sql": "create policy \"p q\" on n for all using (true);", m + "2.sql": "drop policy if exists \"p q\" on public.n;"}, ""},
 		{"rule replaced", map[string]string{m + "1.sql": "create policy p on n for all using (true);", m + "2.sql": "alter policy p on n using (auth.uid() = owner);"}, ""},
+		{"login as a condition", map[string]string{m + "1.sql": "create policy p on n for all using (auth.role() = 'authenticated');"}, "MEDIUM 1.sql:1 open-write-rule"},
+		{"login as a condition, selected", map[string]string{m + "1.sql": "create policy p on n for delete using ((select auth.uid()) is not null);"}, "MEDIUM 1.sql:1 open-write-rule"},
+		{"only adding is open", map[string]string{m + "1.sql": "create policy p on n for all using (auth.uid() = o) with check (true);"}, "MEDIUM 1.sql:1 open-write-rule"},
+		{"rule of a dropped table", map[string]string{m + "1.sql": "create policy p on n for all using (true); drop table n cascade;"}, ""},
+		{"rule name in quotes", map[string]string{m + "1.sql": "create policy \"o\" on n for all using (true); drop policy o on n;"}, ""},
+		{"rule for fewer people", map[string]string{m + "1.sql": "create policy p on n for select to public using (true); alter policy p on n to authenticated;"}, ""},
+		{"another database", map[string]string{m + "1.sql": "select 1;", "legacy/mysql/schema.sql": "create table notes (id int);"}, ""},
+		{"schema set before", map[string]string{m + "1.sql": "set search_path = private; create table notes (id int);"}, ""},
+		{"no rights", map[string]string{m + "1.sql": "create table notes (id int); revoke all on table notes from anon, authenticated;"}, ""},
+		{"escaped quote", map[string]string{m + "1.sql": "insert into x values (E'it\\'s');\ncreate table notes (id int);"}, "HIGH 1.sql:2 table-without-rules"},
+		{"copied rows", map[string]string{m + "1.sql": "copy public.x (a) from stdin;\nit's; a 'row\n\\.\ncreate table notes (id int);"}, "HIGH 1.sql:4 table-without-rules"},
 		{"test folder", map[string]string{"supabase/tests/1.sql": "create table notes (id int);"}, "LOW 1.sql:1 table-without-rules"},
 	} {
 		if got := strings.Join(check(t, tt.files).found, "|"); got != tt.want {
@@ -84,13 +96,17 @@ func TestFirebase(t *testing.T) {
 	for _, tt := range []struct{ name, file, text, want string }{
 		{"open", "firestore.rules", wrap("match /{document=**} { allow read, write: if true; }"), "HIGH firestore.rules:4 open-write-rule"},
 		{"no condition", "firestore.rules", wrap("match /a/{b} { allow write; }"), "HIGH firestore.rules:4 open-write-rule"},
-		{"until a date", "firestore.rules", wrap("match /{document=**} {\n allow read, write: if request.time < timestamp.date(2027, 2, 1);\n}"), "HIGH firestore.rules:5 open-write-rule"},
+		{"until a date", "firestore.rules", wrap("match /{document=**} {\n allow read, write: if request.time < timestamp.date(2999, 2, 1);\n}"), "HIGH firestore.rules:5 open-write-rule"},
 		{"any login, all data", "storage.rules", wrap("match /{document=**} { allow read, write: if request.auth != null; }"), "MEDIUM storage.rules:4 open-write-rule"},
 		{"public posts", "firestore.rules", wrap("match /posts/{p} { allow read: if true; allow write: if request.auth.uid == resource.data.owner; }"), "LOW firestore.rules:4 open-read-rule"},
 		{"everything is public", "firestore.rules", wrap("match /{document=**} { allow read; }"), "MEDIUM firestore.rules:4 open-read-rule"},
 		{"closed", "firestore.rules", wrap("match /{document=**} { allow read, write: if false; } // allow write: if true;"), ""},
 		{"another kind of rules", "build.rules", "allow write;", ""},
 		{"realtime open", "database.rules.json", "{\"rules\": {\n\".read\": true,\n\".write\": \"true\"}}", "HIGH database.rules.json:3 open-write-rule|MEDIUM database.rules.json:2 open-read-rule"},
+		{"brackets", "firestore.rules", wrap("match /a/{b} { allow write: if (true); }"), "HIGH firestore.rules:4 open-write-rule"},
+		{"the day has passed", "firestore.rules", wrap("match /{document=**} { allow read, write: if request.time < timestamp.date(2020, 2, 1); }"), ""},
+		{"realtime test mode", "database.rules.json", `{"rules": {".write": "now < 99999999999999"}}`, "HIGH database.rules.json:1 open-write-rule"},
+		{"realtime any login", "database.rules.json", `{"rules": {".write": "auth != null"}}`, "MEDIUM database.rules.json:1 open-write-rule"},
 		{"realtime closed", "database.rules.json", `{"rules": {"users": {"$id": {".read": "auth.uid === $id", ".write": false}}}}`, ""},
 		{"realtime part", "database.rules.json", "{ // notes\n\"rules\": {\"posts\": {\".read\": true}}}", "LOW database.rules.json:2 open-read-rule"},
 	} {
@@ -107,5 +123,36 @@ func TestOddFiles(t *testing.T) {
 	}
 	if out := check(t, map[string]string{"a.txt": "x"}); len(out.found) != 0 || len(out.cov) != 1 || out.cov[0].Detail != "" {
 		t.Errorf("%+v", out)
+	}
+}
+
+// A short file once kept the scan busy for hours.
+func TestHostileFilesAreQuick(t *testing.T) {
+	for name, text := range map[string]string{
+		"dollars": strings.Repeat("$ ", 1<<18), "calls": strings.Repeat("select f($1);", 50000), "tags": strings.Repeat("$a", 1<<18),
+		"rows": strings.Repeat("insert into x values (1, 'abc');\n", 25000), "bodies": strings.Repeat("do $$ x $$;", 50000), "copies": strings.Repeat("copy x from stdin;\n\\.\n", 25000),
+	} {
+		start := time.Now()
+		check(t, map[string]string{"supabase/x.sql": text})
+		if d := time.Since(start); d > 4*time.Second {
+			t.Errorf("%s took %s", name, d)
+		}
+	}
+	rules := "service cloud.firestore {" + strings.Repeat(" match /a/{b} { allow read: if false; }\n", 12500) + "}"
+	start := time.Now()
+	check(t, map[string]string{"firestore.rules": rules})
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("rules took %s", d)
+	}
+}
+
+func TestStops(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "supabase"), 0o755)
+	os.WriteFile(filepath.Join(dir, "supabase", "x.sql"), []byte(strings.Repeat("select 1;", 400000)), 0o644)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := (Check{}).Run(ctx, &model.Snapshot{Root: dir}, model.Own, &sink{}); err == nil {
+		t.Error("must stop")
 	}
 }

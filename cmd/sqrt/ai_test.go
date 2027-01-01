@@ -97,11 +97,12 @@ func TestScanAsksBeforeSending(t *testing.T) {
 		sent        bool
 	}{
 		{"no terminal", "yes\n", false, nil, "add --ai on", false},
+		{"another mode", "", false, []string{"--mode", "vet"}, "add --ai on", false},
 		{"said no", "\n", true, nil, "chose not to send", false},
 		{"switched off", "", true, []string{"--ai", "off"}, "switched off", false},
-		{"on for this scan", "", false, []string{"--ai", "on"}, "m-cloud looked for", true},
-		{"said yes", "yes\n", true, nil, "m-cloud looked for", true},
-		{"remembered", "", false, nil, "m-cloud looked for", true},
+		{"on for this scan", "", false, []string{"--ai", "on"}, "it opened", true},
+		{"said yes", "yes\n", true, nil, "it opened", true},
+		{"remembered", "", false, nil, "it opened", true},
 	}
 	for _, tt := range steps {
 		asked = 0

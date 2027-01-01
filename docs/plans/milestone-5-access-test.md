@@ -25,13 +25,13 @@
 
 ## Tasks
 
-- [ ] **1. Map.** Read, check, save and merge. Guess who should have access, and mark it as a guess.
-- [ ] **2. Framework packs.** Express and similar, Next.js, Flask and FastAPI, Django, Spring, Rails, Laravel, ASP.NET, Go. Routes, prefixes, mounted routers, and login, admin and owner checks.
-- [ ] **3. OpenAPI and AI.** Routes from an OpenAPI file. AI adds routes the packs missed, each with a checked quote.
-- [ ] **4. Local client.** `guard.Local(url)`.
-- [ ] **5. Test.** Log in or use ready-made sessions; find an item that only A can list; ask for it as B and without login; compare with a request for an item that does not exist.
-- [ ] **6. Command.** `sqrt access`, with a log of each request.
-- [ ] **7. Prove it.** Small apps in Go, JavaScript, Python, Java and Ruby, each with vulnerable and fixed routes. A framework pack for a new language, without changing Go code.
+- [x] **1. Map.** Read, check, save and merge. Guess who should have access, and mark it as a guess.
+- [x] **2. Framework packs.** Express and similar, Next.js, Flask and FastAPI, Django, Spring, Rails, Laravel, ASP.NET, Go. Routes, prefixes, mounted routers, and login, admin and owner checks.
+- [x] **3. OpenAPI and AI.** Routes from an OpenAPI file. AI adds routes the packs missed, each with a checked quote.
+- [x] **4. Local client.** `guard.Local(url)`.
+- [x] **5. Test.** Log in or use ready-made sessions; find an item that only A can list; ask for it as B and without login; compare with a request for an item that does not exist.
+- [x] **6. Command.** `sqrt access`, with a log of each request.
+- [x] **7. Prove it.** Small apps in Go, JavaScript, Python, Java and Ruby, each with vulnerable and fixed routes. A framework pack for a new language, without changing Go code.
 
 ## Review focus
 

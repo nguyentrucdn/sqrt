@@ -45,7 +45,7 @@ func (c Check) history(ctx context.Context, work string, s *model.Snapshot, mode
 	if got, err := c.Git(ctx, clone, "log", "-1", merges, "--format="); err == nil && got.ExitCode == 0 {
 		command = append(command, "--log-opts=--full-history --all "+merges)
 	}
-	old, err := c.search(ctx, work, s.Root, mode, out, command...)
+	old, _, err := c.search(ctx, work, s.Root, mode, out, command...)
 	if err != nil {
 		cov.Detail = err.Error()
 		return cov, nil

@@ -74,6 +74,11 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 			line("  Where: %s", where)
 		}
 		line("  Found: %s%s", f.Evidence, others(g))
+		if f.Confidence == model.AISuspected {
+			line("  AI's reason: %s", f.Why)
+			line("  AI's advice: %s", f.Fix)
+			continue
+		}
 		line("  Why:   %s", f.Why)
 		line("  Fix:   %s", f.Fix)
 	}

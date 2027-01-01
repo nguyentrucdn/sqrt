@@ -90,8 +90,8 @@ func TestAIReview(t *testing.T) {
 			root, _ := filepath.Abs(filepath.Join(dir, state))
 			out, start := &collected{}, time.Now()
 			r := ai.Reviewer{Provider: p, Books: books, Tokens: 60000}
-			err := r.Review(context.Background(), &model.Snapshot{Root: root, Target: model.Target{Name: "app"}}, mode, nil,
-				[]model.Coverage{{Part: "secrets", Status: model.Completed}}, out)
+			err := r.Review(context.Background(), &model.Snapshot{Root: root, Target: model.Target{Name: "app"}}, mode,
+				model.ScanResult{Coverage: []model.Coverage{{Part: "secrets", Status: model.Completed}}}, out)
 			if err != nil {
 				t.Fatal(err)
 			}

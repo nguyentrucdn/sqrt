@@ -138,7 +138,7 @@ func (a app) setupAI(ctx context.Context, args []string, stdout io.Writer) error
 		return usageError(err.Error())
 	}
 	if s.stays(c) {
-		fmt.Fprintf(stdout, "AI review will use %s at %s, on this computer.\n", report.Clean(s.Model), report.Clean(s.Address))
+		fmt.Fprintf(stdout, "AI review will use %s at %s. That is a program on this computer.\nIf it passes requests on to another service, parts of your code go there too.\n", report.Clean(s.Model), report.Clean(s.Address))
 		fmt.Fprint(stdout, "Give the model a context of at least 32,000 tokens. For Ollama, start it with OLLAMA_CONTEXT_LENGTH=32768.\n")
 	} else {
 		fmt.Fprintf(stdout, `AI review will use %s at %s.
@@ -190,7 +190,7 @@ func (a app) ask(ctx context.Context, w io.Writer, question string) (bool, error
 // skipped is a reviewer that only says why there was no review.
 type skipped string
 
-func (s skipped) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, _ []model.Finding, _ []model.Coverage, out model.Sink) error {
+func (s skipped) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, _ model.ScanResult, out model.Sink) error {
 	out.AddCoverage(model.Coverage{Part: "AI review", Status: model.Skipped, Detail: string(s)})
 	return nil
 }
@@ -255,7 +255,7 @@ func (a app) service(ctx context.Context, o options, s *model.Snapshot, mode mod
 	if err != nil {
 		return r, "not done: " + err.Error(), nil
 	}
-	if mode == model.Own && !set.stays(client) && o.ai != "on" && !slices.Contains(set.Projects, s.Root) {
+	if (mode == model.Own || s.Target.Kind == "folder") && !set.stays(client) && o.ai != "on" && !slices.Contains(set.Projects, s.Root) {
 		if !a.talks {
 			return r, "not done: to send parts of this project to " + set.Model + ", add --ai on", nil
 		}

@@ -111,7 +111,7 @@ func (a app) findRoutes(ctx context.Context, o options, s *model.Snapshot, m *ac
 	}
 	// Secrets must be known before any code is sent.
 	first := core.Scan(ctx, s, model.Own, map[string]core.Check{"secrets": a.checks["secrets"]})
-	more, problem, err := r.Routes(ctx, s, m.Routes, first.Findings, first.Coverage)
+	more, problem, err := r.Routes(ctx, s, m.Routes, first)
 	if err != nil {
 		return err
 	}

@@ -123,8 +123,8 @@ func TestLinksNeverShowPasswords(t *testing.T) {
 
 type reviewFunc func(found []model.Finding, out model.Sink) error
 
-func (f reviewFunc) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, found []model.Finding, _ []model.Coverage, out model.Sink) error {
-	return f(found, out)
+func (f reviewFunc) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, done model.ScanResult, out model.Sink) error {
+	return f(done.Findings, out)
 }
 
 func TestReviewerCanOnlyAddSuspicions(t *testing.T) {

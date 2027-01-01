@@ -12,6 +12,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-2-secrets-pipelines-code.md](plans/milestone-2-secrets-pipelines-code.md) | Detailed build steps for the second milestone |
 | [plans/milestone-3-malicious-packages.md](plans/milestone-3-malicious-packages.md) | The third milestone |
 | [plans/milestone-4-ai-investigator.md](plans/milestone-4-ai-investigator.md) | The fourth milestone |
+| [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
 
 **Research behind the design**
 

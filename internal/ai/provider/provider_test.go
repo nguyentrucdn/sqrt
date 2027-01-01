@@ -210,3 +210,29 @@ func TestErrors(t *testing.T) {
 		t.Errorf("%v after %d tries", err, len(f.sent))
 	}
 }
+
+func TestOddServices(t *testing.T) {
+	_, p := start(t, "compatible", "m", `{"choices":[{}]}`)
+	c := p.Start(request)
+	c.Say("x")
+	if _, err := c.Next(context.Background()); err == nil {
+		t.Error("an empty answer is not a finished review")
+	}
+	// Without numbers from the service, the limit works with an estimate.
+	_, p = start(t, "compatible", "m", `{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}`)
+	c = p.Start(request)
+	c.Say(strings.Repeat("word ", 3000))
+	if r, err := c.Next(context.Background()); err != nil || r.Usage.New < 4000 || r.Forgot {
+		t.Errorf("%+v %v", r, err)
+	}
+	// A count that hardly grows means that something was dropped.
+	_, p = start(t, "compatible", "m", `{"choices":[{"finish_reason":"stop","message":{"content":"a"}}],"usage":{"prompt_tokens":4000,"completion_tokens":1}}`,
+		`{"choices":[{"finish_reason":"stop","message":{"content":"b"}}],"usage":{"prompt_tokens":4096,"completion_tokens":1}}`)
+	c = p.Start(request)
+	c.Say(strings.Repeat("word ", 2500))
+	c.Next(context.Background())
+	c.Say(strings.Repeat("word ", 2500))
+	if r, _ := c.Next(context.Background()); !r.Forgot {
+		t.Error("12,500 new characters cannot be 96 tokens")
+	}
+}
