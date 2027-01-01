@@ -167,7 +167,7 @@ func (h GitHub) fetchFile(ctx context.Context, g *guard.Guard, root *os.Root, re
 	if err != nil {
 		return err
 	}
-	if blobID(b) != want {
+	if BlobID(b) != want {
 		return fmt.Errorf("%s does not match the commit", file)
 	}
 	if err := root.MkdirAll(path.Dir(file), 0o700); err != nil {
@@ -187,11 +187,11 @@ func sameBlob(root *os.Root, file, want string) bool {
 		return false
 	}
 	b, err := root.ReadFile(file)
-	return err == nil && blobID(b) == want
+	return err == nil && BlobID(b) == want
 }
 
-// blobID is how git names a file's contents.
-func blobID(b []byte) string {
+// BlobID is how git names a file's contents.
+func BlobID(b []byte) string {
 	h := sha1.New()
 	fmt.Fprintf(h, "blob %d\x00", len(b))
 	h.Write(b)

@@ -1,0 +1,5 @@
+const image = Buffer.from(text, 'base64')
+fs.writeFileSync('a.png', image)
+const name = atob(token.split('.')[1])
+console.log(JSON.parse(name))
+new Function('a', 'return a + 1')

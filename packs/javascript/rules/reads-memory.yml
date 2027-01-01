@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "id": "js-reads-memory",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Reads the memory of other programs",
+      "metadata": {
+        "class": "L2",
+        "title": "Reads the memory of other programs",
+        "why": "Passwords and keys can be copied from a running program's memory.",
+        "fix": "Do not run it unless it is a debugger you trust."
+      },
+      "pattern-either": [
+        {
+          "pattern-regex": "/proc/(\\$\\{[^}\\n]*\\}|\\{[^}\\n]*\\}|[\\\"'`]\\s*\\+[^+\\n]*\\+\\s*[\\\"'`]|%[sd]|\\d+)/mem\\b"
+        },
+        {
+          "pattern-regex": "\\b(ReadProcessMemory|process_vm_readv|task_for_pid|mach_vm_read|MiniDumpWriteDump)\\b"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "rules": [
+    {
+      "id": "js-runs-download",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Downloads code and runs it",
+      "metadata": {
+        "class": "E2",
+        "title": "Downloads code and runs it",
+        "why": "Whoever controls that address decides what runs on your computer.",
+        "fix": "Ship the code with the app, or check a signature before running it."
+      },
+      "mode": "taint",
+      "pattern-sources": [
+        {
+          "pattern-either": [
+            {
+              "pattern": "fetch(...)"
+            },
+            {
+              "pattern": "axios.get(...)"
+            },
+            {
+              "pattern": "axios(...)"
+            },
+            {
+              "pattern": "got(...)"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "$H.get(..., ($R) => {...})"
+            },
+            {
+              "pattern-inside": "$R.on(\"data\", ($D) => {...})"
+            },
+            {
+              "pattern": "$D"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "eval($C)"
+                },
+                {
+                  "pattern": "new Function(..., $C)"
+                },
+                {
+                  "pattern": "Function(..., $C)"
+                },
+                {
+                  "pattern": "vm.runInNewContext($C, ...)"
+                },
+                {
+                  "pattern": "vm.runInThisContext($C, ...)"
+                },
+                {
+                  "pattern": "vm.runInContext($C, ...)"
+                },
+                {
+                  "pattern": "new vm.Script($C, ...)"
+                },
+                {
+                  "pattern": "$M._compile($C, ...)"
+                },
+                {
+                  "pattern": "exec($C, ...)"
+                },
+                {
+                  "pattern": "execSync($C, ...)"
+                },
+                {
+                  "pattern": "child_process.exec($C, ...)"
+                },
+                {
+                  "pattern": "child_process.execSync($C, ...)"
+                },
+                {
+                  "pattern": "cp.exec($C, ...)"
+                },
+                {
+                  "pattern": "cp.execSync($C, ...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

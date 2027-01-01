@@ -126,21 +126,12 @@ func (c *scan) npm(rel string) {
 	if !ok {
 		return
 	}
-	// Exact names matter: npm ignores "Scripts", which a Go struct would accept.
-	var file, raw map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(text), &file); err != nil {
+	scripts, err := Scripts([]byte(text))
+	if err != nil {
 		c.problem(!inModules(rel) || c.mode == model.Vet, "could not read "+rel)
 		return
 	}
-	json.Unmarshal(file["scripts"], &raw)
-	scripts := map[string]string{}
-	for k, v := range raw {
-		var s string
-		if json.Unmarshal(v, &s) == nil {
-			scripts[k] = s
-		}
-	}
-	names := []string{"preinstall", "install", "postinstall"}
+	names := slices.Clone(Names)
 	if c.kind != "npm" && c.kind != "pypi" && !inModules(rel) {
 		names = append(names, "preprepare", "prepare", "postprepare") // npm runs these in a repository
 	}
@@ -160,6 +151,33 @@ func (c *scan) npm(rel string) {
 			c.script(gyp, 0, dir, "build", strings.Join(append(commands, "node-gyp rebuild"), " ; "))
 		}
 	}
+}
+
+// Names are the scripts npm runs when it installs a published package.
+var Names = []string{"preinstall", "install", "postinstall"}
+
+// Scripts returns the scripts in a package.json file.
+func Scripts(body []byte) (map[string]string, error) {
+	// Exact names matter: npm ignores "Scripts", which a Go struct would accept.
+	var file, raw map[string]json.RawMessage
+	if err := json.Unmarshal(bytes.TrimPrefix(body, []byte("\ufeff")), &file); err != nil {
+		return nil, err
+	}
+	json.Unmarshal(file["scripts"], &raw)
+	out := map[string]string{}
+	for k, v := range raw {
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			out[k] = s
+		}
+	}
+	return out, nil
+}
+
+// Files returns the files that a script runs, relative to root.
+func Files(root *os.Root, dir, name string, scripts map[string]string) []suspect.Script {
+	files, _ := suspect.Reach(root, dir, expand(scripts[name], scripts, 0))
+	return files
 }
 
 var (

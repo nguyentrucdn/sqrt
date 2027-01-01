@@ -1,0 +1,145 @@
+{
+  "rules": [
+    {
+      "id": "js-steals-keys",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Sends keys, wallets or saved passwords over the network",
+      "metadata": {
+        "class": "L1",
+        "title": "Sends keys, wallets or saved passwords over the network",
+        "why": "Someone could use these to take over your accounts.",
+        "fix": "Do not run it. If you already did, replace the keys it could reach."
+      },
+      "mode": "taint",
+      "pattern-sources": [
+        {
+          "pattern": "\"=~/(^|\\/)\\.(ssh|aws|gnupg|git-credentials)(\\/|$)|(^|\\/)id_(rsa|ed25519|ecdsa)$|wallet\\.dat|exodus\\.wallet|Local Extension Settings|Login Data|(^|\\/)key[34]\\.db$|(^|\\/)\\.config\\/(gcloud|solana)|\\.electrum/\""
+        },
+        {
+          "pattern-either": [
+            {
+              "pattern": "JSON.stringify(process.env)"
+            },
+            {
+              "pattern": "JSON.stringify(process.env, ...)"
+            },
+            {
+              "pattern": "Object.entries(process.env)"
+            },
+            {
+              "pattern": "Object.values(process.env)"
+            },
+            {
+              "pattern": "{..., ...process.env, ...}"
+            },
+            {
+              "pattern": "{..., env: process.env, ...}"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "$F.readFile(<... \"=~/(^|\\/)\\.(ssh|aws|gnupg|git-credentials)(\\/|$)|(^|\\/)id_(rsa|ed25519|ecdsa)$|wallet\\.dat|exodus\\.wallet|Local Extension Settings|Login Data|(^|\\/)key[34]\\.db$|(^|\\/)\\.config\\/(gcloud|solana)|\\.electrum/\" ...>, ..., ($E, $D) => {...})"
+            },
+            {
+              "pattern": "$D"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "pattern-either": [
+            {
+              "pattern": "fetch(...)"
+            },
+            {
+              "pattern": "axios(...)"
+            },
+            {
+              "pattern": "axios.$M(...)"
+            },
+            {
+              "pattern": "got(...)"
+            },
+            {
+              "pattern": "got.$M(...)"
+            },
+            {
+              "pattern": "needle(...)"
+            },
+            {
+              "pattern": "$X.sendBeacon(...)"
+            },
+            {
+              "pattern": "dns.lookup(...)"
+            },
+            {
+              "pattern": "dns.resolve(...)"
+            },
+            {
+              "pattern": "dns.resolveTxt(...)"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$X.request(...)"
+                },
+                {
+                  "pattern": "$X.get(...)"
+                },
+                {
+                  "pattern": "$X.post(...)"
+                },
+                {
+                  "pattern": "$X.put(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$X",
+                "regex": "^(https?|superagent|request|needle|client|api)$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$X.write(...)"
+                },
+                {
+                  "pattern": "$X.end(...)"
+                },
+                {
+                  "pattern": "$X.send(...)"
+                },
+                {
+                  "pattern": "$X.emit(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$X",
+                "regex": "^(req|request|r|socket|sock|conn|client|ws|post_?req|postReq)$"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

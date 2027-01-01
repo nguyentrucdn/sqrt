@@ -377,9 +377,13 @@ func finding(r result) model.Finding {
 		if t.Kind != "source" {
 			continue
 		}
-		f.Evidence = fmt.Sprintf("input enters on line %d and is used on line %d", t.Location.Start.Line, r.Start.Line)
-		if t.Location.Start.Line == r.Start.Line {
-			f.Evidence = fmt.Sprintf("input is used directly on line %d", r.Start.Line)
+		switch first := t.Location.Start.Line; {
+		case !strings.HasPrefix(m.Class, "B"): // not about outside input
+			f.Evidence = fmt.Sprintf("starts on line %d and ends on line %d", first, r.Start.Line)
+		case first == r.Start.Line:
+			f.Evidence = fmt.Sprintf("input is used directly on line %d", first)
+		default:
+			f.Evidence = fmt.Sprintf("input enters on line %d and is used on line %d", first, r.Start.Line)
 		}
 		break
 	}

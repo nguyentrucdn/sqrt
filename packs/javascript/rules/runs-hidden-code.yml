@@ -1,0 +1,105 @@
+{
+  "rules": [
+    {
+      "id": "js-runs-hidden-code",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Decodes hidden text and runs it as code",
+      "metadata": {
+        "class": "L5",
+        "title": "Decodes hidden text and runs it as code",
+        "why": "Code is usually disguised to stop people and scanners from reading it.",
+        "fix": "Do not run it until you have decoded and read the hidden text."
+      },
+      "mode": "taint",
+      "pattern-sources": [
+        {
+          "pattern-either": [
+            {
+              "pattern": "atob(...)"
+            },
+            {
+              "pattern": "Buffer.from($X, \"base64\")"
+            },
+            {
+              "pattern": "Buffer.from($X, \"hex\")"
+            },
+            {
+              "pattern": "new Buffer($X, \"base64\")"
+            },
+            {
+              "pattern": "zlib.inflateSync(...)"
+            },
+            {
+              "pattern": "zlib.gunzipSync(...)"
+            },
+            {
+              "pattern": "zlib.brotliDecompressSync(...)"
+            },
+            {
+              "pattern": "String.fromCharCode(...)"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "eval($C)"
+                },
+                {
+                  "pattern": "new Function(..., $C)"
+                },
+                {
+                  "pattern": "Function(..., $C)"
+                },
+                {
+                  "pattern": "vm.runInNewContext($C, ...)"
+                },
+                {
+                  "pattern": "vm.runInThisContext($C, ...)"
+                },
+                {
+                  "pattern": "vm.runInContext($C, ...)"
+                },
+                {
+                  "pattern": "new vm.Script($C, ...)"
+                },
+                {
+                  "pattern": "$M._compile($C, ...)"
+                },
+                {
+                  "pattern": "exec($C, ...)"
+                },
+                {
+                  "pattern": "execSync($C, ...)"
+                },
+                {
+                  "pattern": "child_process.exec($C, ...)"
+                },
+                {
+                  "pattern": "child_process.execSync($C, ...)"
+                },
+                {
+                  "pattern": "cp.exec($C, ...)"
+                },
+                {
+                  "pattern": "cp.execSync($C, ...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

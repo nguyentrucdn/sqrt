@@ -1,0 +1,77 @@
+{
+  "rules": [
+    {
+      "id": "py-runs-hidden-code",
+      "languages": [
+        "python"
+      ],
+      "severity": "ERROR",
+      "message": "Decodes hidden text and runs it as code",
+      "metadata": {
+        "class": "L5",
+        "title": "Decodes hidden text and runs it as code",
+        "why": "Code is usually disguised to stop people and scanners from reading it.",
+        "fix": "Do not run it until you have decoded and read the hidden text."
+      },
+      "mode": "taint",
+      "pattern-sources": [
+        {
+          "pattern-either": [
+            {
+              "pattern": "base64.$F(...)"
+            },
+            {
+              "pattern": "b64decode(...)"
+            },
+            {
+              "pattern": "zlib.decompress(...)"
+            },
+            {
+              "pattern": "bytes.fromhex(...)"
+            },
+            {
+              "pattern": "codecs.decode(...)"
+            },
+            {
+              "pattern": "marshal.loads(...)"
+            },
+            {
+              "pattern": "lzma.decompress(...)"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "exec($C, ...)"
+                },
+                {
+                  "pattern": "eval($C, ...)"
+                },
+                {
+                  "pattern": "os.system($C)"
+                },
+                {
+                  "pattern": "os.popen($C, ...)"
+                },
+                {
+                  "pattern": "subprocess.$F($C, ...)"
+                },
+                {
+                  "pattern": "compile($C, ...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
