@@ -13,6 +13,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-3-malicious-packages.md](plans/milestone-3-malicious-packages.md) | The third milestone |
 | [plans/milestone-4-ai-investigator.md](plans/milestone-4-ai-investigator.md) | The fourth milestone |
 | [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
+| [plans/milestone-6-paths-and-reports.md](plans/milestone-6-paths-and-reports.md) | The sixth milestone |
 
 **Research behind the design**
 

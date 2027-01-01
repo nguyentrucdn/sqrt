@@ -23,6 +23,23 @@ You can scan:
 ./bin/sqrt scan pypi:name@version
 ```
 
+Other ways to read the result:
+
+```
+./bin/sqrt scan ./my-app --format html --output report.html     # open it in a browser
+./bin/sqrt scan ./my-app --format sarif --output sqrt.sarif     # for GitHub code scanning
+./bin/sqrt scan ./my-app --format json                          # for other programs
+```
+
+Where findings can join into one attack, the report shows the steps, for example: installing a package runs a file, which reads your keys, and sends them out.
+
+| Rating | Meaning |
+|---|---|
+| CRITICAL | A known malicious package, or code that runs at install, reads your keys and can send them out |
+| HIGH | A serious finding, or a flaw already used in real attacks |
+| MEDIUM | Worth a look. AI alone never rates higher than this |
+| LOW | Only minor findings, or none |
+
 Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, `1` at or above it, `2` failed or incomplete.
 
 ## AI review (optional)
@@ -95,7 +112,7 @@ go test -tags engine ./packs              # tests the code rules, after setup
 go test -tags live ./test -parallel 4     # uses real services
 ```
 
-To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. To teach `sqrt access` a web framework, add `my-pack/framework.json`, as in [packs/express](packs/express/framework.json). No Go code is needed. See [packs/review](packs/review/playbooks) for examples.
+To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. To teach `sqrt access` a web framework, add `my-pack/framework.json`, as in [packs/express](packs/express/framework.json). To describe a new kind of attack, add `my-pack/paths.json`, as in [packs/paths](packs/paths/paths.json). No Go code is needed. See [packs/review](packs/review/playbooks) for examples.
 
 To measure a model on our samples:
 

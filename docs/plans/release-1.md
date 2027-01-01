@@ -11,7 +11,7 @@ Release 1 has seven milestones. Each gives a working tool and gets its own detai
 | 3 | [Malicious packages](milestone-3-malicious-packages.md) | Spot install tricks, planted AI files, credential theft, and packages that differ from their source | E2, E3, I4, L1, L2 |
 | 4 | [AI investigator](milestone-4-ai-investigator.md) | Review any language, with verified quotes. Adds AI providers and playbooks | A9, A10, review for A and B |
 | 5 | [Access map and two-user test](milestone-5-access-test.md) | Prove access-control bugs on a local app. Adds framework packs | A1-A3 |
-| 6 | Attack paths and reports | See linked risks, with HTML and SARIF output. Adds path rules | All |
+| 6 | [Attack paths and reports](milestone-6-paths-and-reports.md) | See linked risks, with HTML and SARIF output. Adds path rules | All |
 | 7 | Accuracy and release | Trust published accuracy figures. Adds offline mode, extension checks and signed release files | All 22 |
 
 Milestones 2 and 3 depend only on 1. Milestone 5 needs 4. Milestone 6 needs 2 to 5.

@@ -42,6 +42,9 @@ func TestIncidents(t *testing.T) {
 					t.Errorf("no %s finding in %s", class, file)
 				}
 			}
+			if critical := r.Rating == "CRITICAL"; critical != (name == "worm with a preinstall script") {
+				t.Errorf("rating %s, paths %+v", r.Rating, r.Paths)
+			}
 			if code != 1 {
 				t.Errorf("exit %d, rating %s", code, r.Rating)
 			}

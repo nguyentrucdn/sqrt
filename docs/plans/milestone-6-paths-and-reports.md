@@ -22,12 +22,12 @@
 
 ## Tasks
 
-- [ ] **1. Facts.** `model.Fact`; the install check says which files run at install and which of those use the network.
-- [ ] **2. Path rules.** `core.Connect`, `packs/paths/paths.json`: theft at install, download at install, workflow takeover, poisoned workflow, planted AI file, unsafe input without login.
-- [ ] **3. Packs in the report.** List the packs used; mark findings from outside packs.
-- [ ] **4. HTML.** `--format html`.
-- [ ] **5. SARIF.** `--format sarif`, checked against the official schema.
-- [ ] **6. Prove it.** Imitation of a key-stealing package rates CRITICAL; popular packages do not. README, all suites, commit.
+- [x] **1. Facts.** `model.Fact`; the install check says which files run at install and which of those use the network.
+- [x] **2. Path rules.** `core.Connect`, `packs/paths/paths.json`: theft at install, download at install, workflow takeover, poisoned workflow, planted AI file, unsafe input without login.
+- [x] **3. Packs in the report.** List the packs used; mark findings from outside packs.
+- [x] **4. HTML.** `--format html`.
+- [x] **5. SARIF.** `--format sarif`, checked against the official schema.
+- [x] **6. Prove it.** Imitation of a key-stealing package rates CRITICAL; popular packages do not. README, all suites, commit.
 
 ## Review focus
 
