@@ -31,14 +31,14 @@
 
 ## Tasks
 
-- [ ] **1. Network.** `guard.AI(baseURL)` returns a client for one address: https anywhere, or http on this computer only. POST only, no redirects, size and time limits. Errors never contain the key.
-- [ ] **2. Providers.** `internal/ai/provider`: one request and response shape, with Anthropic and compatible adapters. Retries for busy services. Each reply is classed as tools, done, cut off or declined.
-- [ ] **3. Reading safely.** `internal/ai/view`: list, read and search inside the snapshot. Removes secrets, shows hidden characters, refuses secret files, and remembers which lines were shown.
-- [ ] **4. Evidence checker.** File exists, quote was shown to the AI and is at that line (or at exactly one other place, which corrects the line), class belongs to the playbook, every field filled, no links or download commands in the advice.
-- [ ] **5. Playbooks.** `packs/review/playbooks/*.md`: access, skipped steps, outside input, database rules, memory, AI features, hidden behaviour. Each says its classes, mode and which files make it relevant. `--pack` folders can add more; their findings name the pack.
-- [ ] **6. Investigator.** Runs the relevant playbooks, shares a token limit (default 300,000), keeps partial results, and reports files opened, tokens used and proposals rejected.
-- [ ] **7. Command.** `sqrt setup --ai`, `--ai on|off`, `--ai-tokens`, consent questions, model name in the report.
-- [ ] **8. Two fixed checks.** Database rules (A9): Supabase tables without row level security, rules that let everyone in, and open Firebase rules. Text that tells AI reviewers to stay silent (I4).
+- [x] **1. Network.** `guard.AI(baseURL)` returns a client for one address: https anywhere, or http on this computer only. POST only, no redirects, size and time limits. Errors never contain the key.
+- [x] **2. Providers.** `internal/ai/provider`: one request and response shape, with Anthropic and compatible adapters. Retries for busy services. Each reply is classed as tools, done, cut off or declined.
+- [x] **3. Reading safely.** `internal/ai/view`: list, read and search inside the snapshot. Removes secrets, shows hidden characters, refuses secret files, and remembers which lines were shown.
+- [x] **4. Evidence checker.** File exists, quote was shown to the AI and is at that line (or at exactly one other place, which corrects the line), class belongs to the playbook, every field filled, no links or download commands in the advice.
+- [x] **5. Playbooks.** `packs/review/playbooks/*.md`: access, skipped steps, outside input, database rules, memory, AI features, hidden behaviour. Each says its classes, mode and which files make it relevant. `--pack` folders can add more; their findings name the pack.
+- [x] **6. Investigator.** Runs the relevant playbooks, shares a token limit (default 300,000), keeps partial results, and reports files opened, tokens used and proposals rejected.
+- [x] **7. Command.** `sqrt setup --ai`, `--ai on|off`, `--ai-tokens`, consent questions, model name in the report.
+- [x] **8. Two fixed checks.** Database rules (A9): Supabase tables without row level security, rules that let everyone in, and open Firebase rules. Text that tells AI reviewers to stay silent (I4).
 - [ ] **9. Prove it.** Vulnerable and fixed samples in several languages. Run with a real model, publish finds, false alarms and misses. README, all suites, commit.
 
 ## Review focus

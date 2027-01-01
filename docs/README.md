@@ -1,6 +1,6 @@
 # Scanner documentation
 
-An open-source security scanner for two jobs: **scan your own app**, and **check an app before you use it**. The first milestone is built: known-vulnerable and known-malicious dependencies.
+An open-source security scanner for two jobs: **scan your own app**, and **check an app before you use it**. The [build plan](plans/release-1.md) shows what is done.
 
 | Read this | To learn |
 |---|---|
@@ -10,6 +10,8 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/release-1.md](plans/release-1.md) | The seven milestones of release 1 |
 | [plans/milestone-1-first-scan.md](plans/milestone-1-first-scan.md) | Detailed build steps for the first milestone |
 | [plans/milestone-2-secrets-pipelines-code.md](plans/milestone-2-secrets-pipelines-code.md) | Detailed build steps for the second milestone |
+| [plans/milestone-3-malicious-packages.md](plans/milestone-3-malicious-packages.md) | The third milestone |
+| [plans/milestone-4-ai-investigator.md](plans/milestone-4-ai-investigator.md) | The fourth milestone |
 
 **Research behind the design**
 

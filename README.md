@@ -2,7 +2,7 @@
 
 An open-source security scanner. Use it to check **your own app**, or to check **an app before you use it**.
 
-> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, and packages that differ from their public source. It does **not** yet check for missing access checks, or what an app does while running. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
+> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It does **not** yet test a running app. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -25,6 +25,22 @@ You can scan:
 
 Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, `1` at or above it, `2` failed or incomplete.
 
+## AI review (optional)
+
+Fixed rules cannot understand what an app is for. An AI can, but it makes mistakes, so its findings are marked **AI SUSPECTED** and never raise the risk above MEDIUM.
+
+```
+./bin/sqrt setup --ai anthropic                                          # Claude; reads ANTHROPIC_API_KEY
+./bin/sqrt setup --ai http://localhost:11434/v1 --model qwen3.5:9b       # a model on your own computer
+./bin/sqrt setup --ai https://ai.example.com/v1 --model NAME --key-env MY_KEY
+```
+
+- You agree once at setup, and once more for each of your own projects. In scripts, add `--ai on`.
+- The AI can only list, read and search files. Every finding must quote code that is really there, or it is dropped.
+- It stops at a token limit (`--ai-tokens`, default 300,000), and the report says what it did not get to.
+- "The AI found nothing" is never a pass. Code under review can contain text that misleads it.
+- A local model is private and free, but slower and weaker. Give it a context of 32,000 tokens or more.
+
 ## How it protects you
 
 - It never runs the target's code and never calls `npm` or `pip`.
@@ -36,7 +52,7 @@ Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, 
 
 ## Privacy
 
-No code is sent anywhere and there is no usage tracking. Package names and versions go to [osv.dev](https://osv.dev) and [deps.dev](https://deps.dev). Your requests also reach npm, PyPI or GitHub when you scan something hosted there, and cisa.gov for the list of flaws used in real attacks.
+There is no usage tracking, and no code is sent anywhere unless you set up AI review. Then parts of the code go to the service you chose, after keys and passwords are removed as far as they are recognised. Some may be missed. Files that normally hold secrets, such as `.env`, are never sent. If the search for secrets fails, your own code is not sent at all. Package names and versions go to [osv.dev](https://osv.dev) and [deps.dev](https://deps.dev). Your requests also reach npm, PyPI or GitHub when you scan something hosted there, and cisa.gov for the list of flaws used in real attacks.
 
 ## Known limits
 
@@ -47,6 +63,8 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 - GitHub allows 60 anonymous requests an hour, which is enough for about 10 to 60 packages.
 - For a PyPI release with many wheels, up to 13 are read. The rest are named.
 - Signs of theft or hidden code can be avoided by a careful attacker, for example by splitting words or using another language.
+- Table rules are read from SQL files. Rules changed in the Supabase or Firebase website are not seen.
+- AI review does not look at installed packages, files over 2 MB, or text in files that hold secrets.
 - Git history is searched for secrets only in your own app. Installed packages, lock files, images and fonts are not searched for secrets, and archives are not opened.
 - These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
 - Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
@@ -60,6 +78,12 @@ go test -tags engine ./packs              # tests the code rules, after setup
 go test -tags live ./test -parallel 4     # uses real services
 ```
 
-To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and scan with `--pack my-pack`.
+To add your own rules, put Opengrep rules in `my-pack/rules/*.yml` and questions for the AI in `my-pack/playbooks/*.md`, then scan with `--pack my-pack`. See [packs/review](packs/review/playbooks) for examples.
+
+To measure a model on our samples:
+
+```
+SQRT_AI_ADDRESS=http://localhost:11434/v1 SQRT_AI_MODEL=qwen3.5:9b go test -tags ai ./test -run AIReview -v -timeout 2h
+```
 
 Design and plans are in [docs](docs/README.md). Licence: [MIT](LICENSE).
