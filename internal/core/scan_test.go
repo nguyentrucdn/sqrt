@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"sqrt/internal/model"
 )
@@ -84,5 +85,25 @@ func TestScanOrder(t *testing.T) {
 func TestScanLinkedDependencyFileIsIncomplete(t *testing.T) {
 	if r := scan([]string{"link skipped: app/package-lock.json"}, nil); !r.Incomplete {
 		t.Errorf("result = %+v", r)
+	}
+}
+
+func TestChecksRunTogether(t *testing.T) {
+	a, b := make(chan bool), make(chan bool)
+	meet := func(mine, other chan bool, id string) Check {
+		return checkFunc(func(out model.Sink) error {
+			close(mine)
+			select {
+			case <-other:
+			case <-time.After(5 * time.Second):
+				return errors.New("the other check did not start")
+			}
+			out.AddCoverage(model.Coverage{Part: id, Status: model.Completed})
+			return nil
+		})
+	}
+	r := scan(nil, map[string]Check{"b": meet(b, a, "b"), "a": meet(a, b, "a")})
+	if len(r.Coverage) != 2 || r.Coverage[0].Part != "a" || r.Coverage[1].Part != "b" || r.Incomplete {
+		t.Errorf("coverage = %+v", r.Coverage)
 	}
 }

@@ -117,3 +117,23 @@ func TestTerminalLimitsProblems(t *testing.T) {
 	}
 	has(t, got, "dependencies: and 30 more")
 }
+
+func TestTerminalGroupsRepeats(t *testing.T) {
+	fs := []model.Finding{{ID: "sql", Title: "serious", Severity: model.High, Confidence: model.Likely, Location: model.Location{File: "db.js", Line: 7}}}
+	for i := range 200 {
+		fs = append(fs, model.Finding{ID: "pin", Title: "unpinned action", Severity: model.Medium, Confidence: model.Confirmed, Location: model.Location{File: "w.yml", Line: i + 1}})
+	}
+	got := text(t, model.ScanResult{Rating: model.High, Findings: fs})
+	if strings.Count(got, "unpinned action") != 1 || strings.Count(got, "w.yml:") != 3 {
+		t.Errorf("repeats were not grouped:\n%s", got)
+	}
+	has(t, got, "w.yml:1, w.yml:2, w.yml:3 and 197 more places")
+	if strings.Index(got, "serious") > strings.Index(got, "unpinned action") {
+		t.Error("the serious finding is not first")
+	}
+	// Different severity or confidence must stay visible.
+	got = text(t, model.ScanResult{Findings: []model.Finding{{ID: "x", Title: "t", Severity: model.High}, {ID: "x", Title: "t", Severity: model.Low}}})
+	if strings.Count(got, " t\n") != 2 {
+		t.Errorf("different severities were merged:\n%s", got)
+	}
+}

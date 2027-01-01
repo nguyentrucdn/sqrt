@@ -28,7 +28,7 @@ const version = "0.1.0-dev"
 
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
-  sqrt setup                     install the scanning engine
+  sqrt setup                     install the scanning engines
   sqrt version                   show the version
 
 Targets:
@@ -46,7 +46,7 @@ Options:
 Exit codes: 0 below the --fail-on level, 1 at or above it, 2 failed or incomplete.
 `
 
-const setupText = `This downloads osv-scanner %s (about 60 MB) from GitHub and checks it.
+const setupText = `This downloads four scanning engines (about 250 MB) from GitHub and checks each one.
 
 When you scan, package names and versions are sent to:
   osv.dev      to look up known flaws
@@ -194,7 +194,12 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	if ctx.Err() != nil {
 		return exitFailed, errors.New("stopped")
 	}
-	r.Tools = map[string]string{"sqrt": version, "osv-scanner": engine.OSVVersion}
+	r.Tools = map[string]string{"sqrt": version}
+	if pins, err := engine.All(runtime.GOOS, runtime.GOARCH); err == nil {
+		for _, p := range pins {
+			r.Tools[p.Name] = p.Version
+		}
+	}
 	if err := write(r, o, stdout); err != nil {
 		return exitFailed, err
 	}
@@ -227,14 +232,16 @@ func exitCode(r model.ScanResult, failOn model.Level) int {
 }
 
 func (a app) setup(ctx context.Context, stdout io.Writer) error {
-	p, err := engine.PinFor("osv-scanner", runtime.GOOS, runtime.GOARCH)
+	pins, err := engine.All(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, setupText, p.Version)
-	if err := a.install(ctx, p); err != nil {
-		return err
+	fmt.Fprint(stdout, setupText)
+	for _, p := range pins {
+		if err := a.install(ctx, p); err != nil {
+			return fmt.Errorf("install %s: %w", p.Name, err)
+		}
+		fmt.Fprintf(stdout, "Ready: %s %s (%d MB)\n", p.Name, p.Version, p.MB)
 	}
-	fmt.Fprintf(stdout, "Ready: %s %s\n", p.Name, p.Version)
 	return nil
 }

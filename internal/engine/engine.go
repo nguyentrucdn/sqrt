@@ -2,7 +2,9 @@
 package engine
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -36,59 +39,96 @@ type Manager struct {
 	Guard *guard.Guard
 }
 
-// removeAll also removes folders that an engine made read-only.
-func removeAll(dir string) error {
-	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			os.Chmod(p, 0o700)
-		}
-		return nil
-	})
-	return os.RemoveAll(dir)
-}
-
-// Output is what an engine produced. A non-zero exit code is not an error.
+// Output is what a program produced. A non-zero exit code is not an error.
 type Output struct {
 	ExitCode       int
 	Stdout, Stderr []byte
 }
 
+// Options changes how an engine runs.
+type Options struct {
+	Git bool // let the engine find git
+}
+
 func (m Manager) path(p Pin) string { return filepath.Join(m.Dir, p.Name, p.Version, p.Name) }
 
-// Install downloads an engine and keeps it only if its checksum matches.
+// Install downloads an engine and keeps it only if its checksums match.
 func (m Manager) Install(ctx context.Context, p Pin) error {
 	dest := m.path(p)
-	if verify(dest, p) == nil {
+	if verify(dest, p.Name, p.SHA256) == nil {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(dest), "download-")
+	work, err := os.MkdirTemp(filepath.Dir(dest), "download-")
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name()) // fails harmlessly after the rename
-	defer f.Close()
-	if err := m.Guard.Download(ctx, p.URL, f, maxDownload); err != nil {
+	defer os.RemoveAll(work)
+	file := filepath.Join(work, "download")
+	if err := m.download(ctx, p.URL, file); err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
+	if p.Archive != "" {
+		if err := verify(file, p.Name, p.Archive); err != nil {
+			return err
+		}
+		program := filepath.Join(work, "program")
+		if err := unpack(file, p.Name, program); err != nil {
+			return err
+		}
+		file = program
+	}
+	if err := verify(file, p.Name, p.SHA256); err != nil {
 		return err
 	}
-	if err := verify(f.Name(), p); err != nil {
+	if err := os.Chmod(file, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(f.Name(), 0o700); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), dest)
+	return os.Rename(file, dest)
 }
 
-func verify(path string, p Pin) error {
+func (m Manager) download(ctx context.Context, url, file string) error {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return errors.Join(m.Guard.Download(ctx, url, f, maxDownload), f.Close())
+}
+
+// unpack copies one file out of a verified .tar.gz.
+func unpack(archive, member, dest string) error {
+	f, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	for r := tar.NewReader(gz); ; {
+		h, err := r.Next()
+		if err != nil {
+			return fmt.Errorf("find %s in its archive: %w", member, err)
+		}
+		if h.Name != member || h.Typeflag != tar.TypeReg {
+			continue
+		}
+		out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(out, io.LimitReader(r, maxDownload))
+		return errors.Join(err, out.Close())
+	}
+}
+
+func verify(path, name, want string) error {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s: %w", p.Name, ErrNotInstalled)
+		return fmt.Errorf("%s: %w", name, ErrNotInstalled)
 	}
 	if err != nil {
 		return err
@@ -98,29 +138,77 @@ func verify(path string, p Pin) error {
 	if _, err := io.Copy(h, f); err != nil {
 		return err
 	}
-	if hex.EncodeToString(h.Sum(nil)) != p.SHA256 {
-		return fmt.Errorf("%s: %w", p.Name, ErrChecksum)
+	if hex.EncodeToString(h.Sum(nil)) != want {
+		return fmt.Errorf("%s: %w", name, ErrChecksum)
 	}
 	return nil
 }
 
 // Run verifies and runs an engine in workdir, without the user's environment.
 func (m Manager) Run(ctx context.Context, p Pin, workdir string, args ...string) (Output, error) {
-	if err := verify(m.path(p), p); err != nil {
+	return m.RunWith(ctx, Options{}, p, workdir, args...)
+}
+
+// RunWith is Run with options.
+func (m Manager) RunWith(ctx context.Context, o Options, p Pin, workdir string, args ...string) (Output, error) {
+	if err := verify(m.path(p), p.Name, p.SHA256); err != nil {
 		return Output{}, err
 	}
+	return execute(ctx, o, p.Name, m.path(p), workdir, args)
+}
+
+// HasGit reports whether git can be used.
+func HasGit() bool { return gitPath() != "" }
+
+func gitPath() string {
+	p, err := exec.LookPath("git")
+	if err != nil {
+		return ""
+	}
+	if p, err = filepath.EvalSymlinks(p); err != nil {
+		return ""
+	}
+	// Without developer tools, macOS's git only opens an install window.
+	if runtime.GOOS == "darwin" && p == "/usr/bin/git" && exec.Command("/usr/bin/xcode-select", "-p").Run() != nil {
+		return ""
+	}
+	return p
+}
+
+// Git runs git without the user's or the system's settings. A repository's own
+// settings still apply, and can name programs to run. Only use it on a
+// repository this program made, or to clone one.
+func Git(ctx context.Context, workdir string, args ...string) (Output, error) {
+	p := gitPath()
+	if p == "" {
+		return Output{}, errors.New("git is not installed")
+	}
+	return execute(ctx, Options{Git: true}, "git", p, workdir, args)
+}
+
+func execute(ctx context.Context, o Options, name, program, workdir string, args []string) (Output, error) {
 	home, err := os.MkdirTemp("", "sqrt-engine-")
 	if err != nil {
 		return Output{}, err
 	}
 	defer removeAll(home)
+	// An empty folder as PATH: an engine must not find and run tools such as go.
+	path := filepath.Join(home, "path")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		return Output{}, err
+	}
+	env := []string{"PATH=" + path, "HOME=" + home, "TMPDIR=" + home}
+	if o.Git {
+		if err := os.Symlink(gitPath(), filepath.Join(path, "git")); err != nil {
+			return Output{}, err
+		}
+		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0")
+	}
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, m.path(p), args...)
-	cmd.Dir = workdir
-	// An empty folder as PATH: an engine must not find and run tools such as go or git.
-	cmd.Env = []string{"PATH=" + home, "HOME=" + home, "TMPDIR=" + home}
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Dir, cmd.Env = workdir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
@@ -129,16 +217,27 @@ func (m Manager) Run(ctx context.Context, p Pin, workdir string, args ...string)
 
 	err = cmd.Run()
 	if ctx.Err() != nil {
-		return Output{}, fmt.Errorf("%s stopped: %w", p.Name, ctx.Err())
+		return Output{}, fmt.Errorf("%s stopped: %w", name, ctx.Err())
 	}
 	if stdout.over || stderr.over {
-		return Output{}, fmt.Errorf("%s produced too much output", p.Name)
+		return Output{}, fmt.Errorf("%s produced too much output", name)
 	}
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || !exit.Exited()) {
-		return Output{}, fmt.Errorf("run %s: %w", p.Name, err)
+		return Output{}, fmt.Errorf("run %s: %w", name, err)
 	}
 	return Output{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}, nil
+}
+
+// removeAll also removes folders that an engine made read-only.
+func removeAll(dir string) error {
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
 }
 
 // limited keeps up to maxOutput bytes and drops the rest, so the engine never blocks.

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -57,7 +58,8 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("No issues found in the checks completed")
 	}
 
-	for _, f := range r.Findings {
+	for _, g := range group(r.Findings) {
+		f := g[0]
 		mark := "✗"
 		if f.Confidence == model.AISuspected {
 			mark = "?"
@@ -68,12 +70,8 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 			tags = append(tags, "KNOWN EXPLOITED")
 		}
 		line("  %s", strings.Join(tags, " · "))
-		if f.Location.File != "" {
-			place := f.Location.File
-			if f.Location.Line > 0 {
-				place = fmt.Sprintf("%s:%d", place, f.Location.Line)
-			}
-			line("  Where: %s", place)
+		if where := places(g); where != "" {
+			line("  Where: %s", where)
 		}
 		line("  Found: %s", f.Evidence)
 		line("  Why:   %s", f.Why)
@@ -89,6 +87,56 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 	writeCoverage(line, r.Coverage)
 	line("Not tested: %s", notTested)
 	return b.Flush()
+}
+
+const maxPlaces = 3 // shown for each group of findings
+
+// group joins findings that differ only in where they are, keeping their order.
+func group(findings []model.Finding) [][]model.Finding {
+	type same struct {
+		id, title      string
+		severity       model.Level
+		confidence     model.Confidence
+		exploited, bad bool
+	}
+	index := map[same]int{}
+	var out [][]model.Finding
+	for _, f := range findings {
+		k := same{f.ID, f.Title, f.Severity, f.Confidence, f.KnownExploited, f.Malicious}
+		i, ok := index[k]
+		if !ok {
+			i = len(out)
+			index[k] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], f)
+	}
+	return out
+}
+
+func places(g []model.Finding) string {
+	var shown []string
+	for _, f := range g {
+		p := f.Location.File
+		if p == "" {
+			continue
+		}
+		if f.Location.Line > 0 {
+			p = fmt.Sprintf("%s:%d", p, f.Location.Line)
+		}
+		if !slices.Contains(shown, p) {
+			shown = append(shown, p)
+		}
+	}
+	more := len(shown) - maxPlaces
+	if more <= 0 {
+		return strings.Join(shown, ", ")
+	}
+	unit := "places"
+	if more == 1 {
+		unit = "place"
+	}
+	return fmt.Sprintf("%s and %d more %s", strings.Join(shown[:maxPlaces], ", "), more, unit)
 }
 
 func writeCoverage(line func(string, ...any), coverage []model.Coverage) {

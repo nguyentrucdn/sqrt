@@ -144,10 +144,10 @@ func TestSetup(t *testing.T) {
 	var installed []string
 	var o, e bytes.Buffer
 	a := app{install: func(_ context.Context, p engine.Pin) error { installed = append(installed, p.Name); return nil }}
-	if code := a.run(context.Background(), []string{"setup"}, &o, &e); code != 0 || len(installed) != 1 {
+	if code := a.run(context.Background(), []string{"setup"}, &o, &e); code != 0 || len(installed) != 4 {
 		t.Fatalf("code %d, installed %v, stderr %q", code, installed, e.String())
 	}
-	for _, want := range []string{"osv-scanner 2.8.1", "osv.dev", "deps.dev", "npm", "PyPI", "GitHub", "No code is sent"} {
+	for _, want := range []string{"osv-scanner 2.8.1", "gitleaks 8.30.1", "zizmor 1.33.1", "opengrep 2.2.0", "MB", "osv.dev", "deps.dev", "npm", "PyPI", "GitHub", "No code is sent"} {
 		if !strings.Contains(o.String(), want) {
 			t.Errorf("setup does not mention %q:\n%s", want, o.String())
 		}

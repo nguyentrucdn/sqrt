@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	"sqrt/internal/model"
 	"sqrt/internal/source"
@@ -23,7 +24,7 @@ func (s sink) AddFinding(f model.Finding)   { s.r.Findings = append(s.r.Findings
 func (s sink) AddCoverage(c model.Coverage) { s.r.Coverage = append(s.r.Coverage, c) }
 func (s sink) AddIgnored(n int)             { s.r.Ignored += n }
 
-// Scan runs every check and rates the result. One failed check does not stop the others.
+// Scan runs every check at the same time and rates the result. One failed check does not stop the others.
 func Scan(ctx context.Context, s *model.Snapshot, mode model.Mode, checks map[string]Check) model.ScanResult {
 	r := model.ScanResult{SchemaVersion: model.SchemaVersion, Target: s.Target, Mode: mode}
 	out := sink{&r}
@@ -33,10 +34,23 @@ func Scan(ctx context.Context, s *model.Snapshot, mode model.Mode, checks map[st
 			Required: source.HidesContent(n),
 		})
 	}
-	for _, name := range slices.Sorted(maps.Keys(checks)) {
-		if err := runCheck(ctx, checks[name], s, mode, out); err != nil {
-			out.AddCoverage(model.Coverage{Part: name, Status: model.Failed, Required: true, Detail: err.Error()})
-		}
+	// Each check fills its own result, and these are joined in a fixed order.
+	names := slices.Sorted(maps.Keys(checks))
+	results := make([]model.ScanResult, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Go(func() {
+			own := sink{&results[i]}
+			if err := runCheck(ctx, checks[name], s, mode, own); err != nil {
+				own.AddCoverage(model.Coverage{Part: name, Status: model.Failed, Required: true, Detail: err.Error()})
+			}
+		})
+	}
+	wg.Wait()
+	for _, part := range results {
+		r.Findings = append(r.Findings, part.Findings...)
+		r.Coverage = append(r.Coverage, part.Coverage...)
+		r.Ignored += part.Ignored
 	}
 	slices.SortFunc(r.Findings, compareFindings)
 	r.Rating, r.Incomplete = Rate(r.Findings, r.Coverage)
