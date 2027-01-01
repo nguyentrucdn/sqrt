@@ -116,7 +116,7 @@
             {
               "metavariable-regex": {
                 "metavariable": "$M",
-                "regex": "^(get|post|put|patch|delete|route|api_route)$"
+                "regex": "^(get|post|put|patch|delete|route|api_route|websocket)$"
               }
             },
             {
@@ -210,6 +210,84 @@
         },
         {
           "pattern": "werkzeug.utils.secure_filename(...)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X not in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M.get($K, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "len(...)"
+        },
+        {
+          "pattern": "$A == $B"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X.is_relative_to(...) ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X.startswith(...) ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "pattern": "safe_join(...)"
+        },
+        {
+          "pattern": "$M.safe_join(...)"
         }
       ]
     }

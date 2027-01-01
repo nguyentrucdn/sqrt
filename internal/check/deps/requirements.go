@@ -46,13 +46,33 @@ func looseRequirements(body []byte) (loose []string, found bool) {
 		found = true
 		m := requirementLine.FindStringSubmatch(l)
 		switch {
-		case m == nil || strings.Contains(l, "://"):
-			loose = append(loose, l)
+		case m == nil || strings.ContainsAny(m[2], "@") || strings.Contains(l, "://"):
+			loose = append(loose, describe(l))
 		case !exactVersion.MatchString(m[2]):
 			loose = append(loose, m[1])
 		}
 	}
 	return loose, found
+}
+
+var (
+	namedLink = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*@`)
+	eggName   = regexp.MustCompile(`#egg=([A-Za-z0-9._-]+)`)
+)
+
+// describe names a line without quoting it, as links often hold passwords.
+func describe(l string) string {
+	before, _, isLink := strings.Cut(l, "://")
+	if m := namedLink.FindStringSubmatch(before); m != nil && isLink {
+		return m[1]
+	}
+	if m := eggName.FindStringSubmatch(l); m != nil {
+		return m[1]
+	}
+	if isLink {
+		return "a link"
+	}
+	return "an unusual line"
 }
 
 // checkIncludes fails if a requirements file pulls in a file outside root. The engine

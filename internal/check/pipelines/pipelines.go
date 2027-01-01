@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
@@ -65,12 +66,17 @@ type result struct {
 
 // Run reports unsafe workflows, and names any it could not read.
 func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out model.Sink) error {
-	files, err := workflows(s.Root)
+	files, odd, err := workflows(s.Root)
 	if err != nil {
 		return err
 	}
+	if odd != "" {
+		// The engine prints names as they are, so this one could fake its messages.
+		out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true,
+			Detail: "a file name holds control characters, so the result cannot be trusted: " + odd})
+	}
 	done := model.Coverage{Part: part, Status: model.Completed, Required: true}
-	if len(files) == 0 {
+	if len(files) == 0 && odd == "" {
 		done.Detail = "no GitHub Actions found"
 		out.AddCoverage(done)
 		return nil
@@ -100,12 +106,12 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 	complete := true
 	for _, f := range files {
-		if !read[f] {
+		if odd == "" && !read[f] {
 			complete = false
 			out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: "could not read " + f})
 		}
 	}
-	if complete {
+	if complete && odd == "" {
 		out.AddCoverage(done)
 	}
 	return nil
@@ -114,9 +120,9 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 var workflowPath = regexp.MustCompile(`^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$`)
 
 // workflows lists the files the engine must read, so a skipped one is noticed.
-func workflows(root string) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+// odd is a YAML file whose name holds control characters, if there is one.
+func workflows(root string) (out []string, odd string, err error) {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
@@ -124,20 +130,20 @@ func workflows(root string) ([]string, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == "node_modules" || d.Name() == ".git" {
-				return fs.SkipDir
-			}
 			return nil
 		}
-		if rel := place.Relative(root, p); workflowPath.MatchString(rel) {
+		rel := place.Relative(root, p)
+		if ext := path.Ext(rel); (ext == ".yml" || ext == ".yaml") && strings.ContainsFunc(rel, unicode.IsControl) {
+			odd = rel
+		} else if workflowPath.MatchString(rel) && !strings.Contains("/"+rel, "/node_modules/") && !strings.Contains("/"+rel, "/.git/") {
 			out = append(out, rel)
 		}
 		return nil
 	})
-	return out, err
+	return out, odd, err
 }
 
-var completed = regexp.MustCompile(`completed (\S.*?)\s*$`)
+var completed = regexp.MustCompile(`^\s*INFO audit: zizmor: 🌈 completed (\S.*?)\s*$`)
 
 // scan runs zizmor. With strict set, the target's own settings cannot hide anything.
 // It also returns the files zizmor says it finished.

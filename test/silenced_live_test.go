@@ -3,6 +3,7 @@
 package test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +88,8 @@ func TestHostileGitFolder(t *testing.T) {
 	git("commit", "-qm", "one")
 	git("rm", "-q", "old.txt")
 	git("commit", "-qm", "two")
+	write(".gitattributes", "* diff=evil filter=evil\n# "+madeUpKey+"\n", 0o600)
+	git("stash", "-q")
 	run := "touch " + marker
 	write(".git/config", "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = "+run+"\n\tpager = "+run+"\n\tsshCommand = "+run+
 		"\n[diff]\n\texternal = "+run+"\n[diff \"evil\"]\n\ttextconv = "+run+"\n\tcommand = "+run+"\n[filter \"evil\"]\n\tsmudge = "+run+"\n\tclean = "+run+
@@ -102,10 +105,37 @@ func TestHostileGitFolder(t *testing.T) {
 	if !at(r, "D1", "old.txt") {
 		t.Errorf("the deleted key was not found: %+v, %+v", r.Findings, r.Coverage)
 	}
+	if !at(r, "D1", ".gitattributes") {
+		t.Error("the stashed key was not found")
+	}
 	for _, f := range r.Findings {
 		if strings.Contains(f.Evidence+f.Title, madeUpKey) {
 			t.Error("the report shows the key")
 		}
+	}
+}
+
+// Files that the engines skip without a message.
+func TestSkippedFilesAreNotSilent(t *testing.T) {
+	t.Parallel()
+	dir := project(t, map[string]string{
+		"a.cfg": "%PDF-1.4\nt = '" + madeUpKey + "'\n", "gitleaks.toml": "t = '" + madeUpKey + "'\n",
+		"jquery-3.1.1.min.js": "t = '" + madeUpKey + "'\n", "requirements.txt": "git+https://me:" + madeUpKey + "@github.com/a/b.git@v1\n",
+		"b.js": "a: { break a }\napp.get('/', (req, res) => { eval(req.query.x) })\n", "ok.js": "1\n",
+		"run": "#!/usr/bin/env node\neval(1)\n",
+	})
+	r, code := scan(t, dir, "--mode", "vet")
+	for _, file := range []string{"a.cfg", "gitleaks.toml", "jquery-3.1.1.min.js", "requirements.txt"} {
+		if !at(r, "D1", file) {
+			t.Errorf("no key found in %s", file)
+		}
+	}
+	all := fmt.Sprintf("%+v", r)
+	if strings.Contains(all, madeUpKey) {
+		t.Error("the result holds the key")
+	}
+	if !strings.Contains(all, "jumps to labels: b.js") || !strings.Contains(all, "could not read run") || !r.Incomplete || code == 0 {
+		t.Errorf("exit %d, %+v", code, r.Coverage)
 	}
 }
 

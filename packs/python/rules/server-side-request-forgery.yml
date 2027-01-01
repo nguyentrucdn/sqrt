@@ -116,7 +116,7 @@
             {
               "metavariable-regex": {
                 "metavariable": "$M",
-                "regex": "^(get|post|put|patch|delete|route|api_route)$"
+                "regex": "^(get|post|put|patch|delete|route|api_route|websocket)$"
               }
             },
             {
@@ -212,6 +212,64 @@
         },
         {
           "pattern-regex": "f?[\"']https?://[^/\\s`\\\"'${]+/[^\"']*[\"'](\\s*(\\+|%)\\s*[^,;)]+|\\.format\\([^)]*\\))?"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X not in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M.get($K, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "len(...)"
+        },
+        {
+          "pattern": "$A == $B"
+        },
+        {
+          "pattern-regex": "f[\\\"']\\{(settings\\.\\w+|[A-Z][A-Z0-9_]*)\\}/[^\\\"'\\n]*(\\[[\\\"']\\w+[\\\"']\\][^\\\"'\\n]*)*[\\\"']"
+        },
+        {
+          "pattern-regex": "(settings\\.\\w+|\\b[A-Z][A-Z0-9_]*)\\s*\\+\\s*[\\\"']/[^,;\\n]*[^,;\\n)]"
         }
       ]
     }

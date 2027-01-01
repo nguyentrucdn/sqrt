@@ -15,3 +15,7 @@ def lookup(n):
 @api.get("/items")
 async def items(q: str):
     return session.execute(text("SELECT * FROM i WHERE n = '" + q + "'"))  # finds
+
+@api.get("/select")
+def raw(q: str):
+    return session.execute(select(text("a = " + q)))  # finds

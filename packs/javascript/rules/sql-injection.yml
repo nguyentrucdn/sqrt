@@ -67,8 +67,31 @@
             {
               "metavariable-regex": {
                 "metavariable": "$REQ",
-                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|context)$"
+                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|c\\.req|context)$"
               }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern-inside": "export async function $F($R, {params, ...}, ...) { ... }"
+                },
+                {
+                  "pattern-inside": "export async function $F($R, {params, ...}: $T, ...) { ... }"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$F",
+                "regex": "^(GET|POST|PUT|PATCH|DELETE)$"
+              }
+            },
+            {
+              "pattern": "params.$K"
             }
           ]
         }
@@ -79,12 +102,6 @@
             {
               "pattern-either": [
                 {
-                  "pattern": "$DB.query($Q, ...)"
-                },
-                {
-                  "pattern": "$DB.execute($Q, ...)"
-                },
-                {
                   "pattern": "$DB.raw($Q, ...)"
                 },
                 {
@@ -92,14 +109,46 @@
                 },
                 {
                   "pattern": "$DB.$executeRawUnsafe($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.whereRaw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.orderByRaw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.havingRaw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.groupByRaw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.joinRaw($Q, ...)"
+                },
+                {
+                  "pattern": "$DB.query({..., text: $Q, ...}, ...)"
+                },
+                {
+                  "patterns": [
+                    {
+                      "pattern": "$DB.query($Q, ...)"
+                    },
+                    {
+                      "pattern-not": "$DB.query({...}, ...)"
+                    }
+                  ]
+                },
+                {
+                  "patterns": [
+                    {
+                      "pattern": "$DB.execute($Q, ...)"
+                    },
+                    {
+                      "pattern-not": "$DB.execute({...}, ...)"
+                    }
+                  ]
                 }
               ]
-            },
-            {
-              "pattern-not": "$DB.query({...}, ...)"
-            },
-            {
-              "pattern-not": "$DB.execute({...}, ...)"
             },
             {
               "metavariable-regex": {
@@ -122,6 +171,77 @@
         },
         {
           "pattern": "Number(...)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... [...].includes($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... $L.includes($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... $L.has($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "$A === $B"
+        },
+        {
+          "pattern": "$A == $B"
+        },
+        {
+          "pattern": "$X.length"
+        },
+        {
+          "pattern": "$X.map(() => $B)"
+        },
+        {
+          "pattern": "$X.map((_, $I) => $B)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^\\(?\\{"
+              }
+            }
+          ]
         }
       ]
     }

@@ -148,6 +148,7 @@ func TestIgnored(t *testing.T) {
 func TestUnreadFiles(t *testing.T) {
 	root := folder(t, "a.js", "lib.min.js", "node_modules/x/i.js", "venv/lib/site-packages/y.py", "main.go", "b.go", "App.vue")
 	r := output([]string{"a.js"})
+	r["paths"].(object)["skipped"] = []any{object{"path": "lib.min.js", "reason": "always_skipped"}}
 	r["errors"] = []any{object{"level": "warn", "type": []any{"PartialParsing", []any{}}, "path": "a.js"}}
 	out, _ := run(t, model.Vet, root, nil, r)
 	for _, text := range []string{"only partly read: a.js", "not read: lib.min.js", "2 files of installed packages", "no rules yet for Go, Vue"} {
@@ -177,7 +178,7 @@ func TestFailures(t *testing.T) {
 	for _, e := range timeout["errors"].([]any) {
 		e.(object)["path"] = "test/a.js"
 	}
-	if out, _ := run(t, model.Vet, folder(t, "a.js", "test/a.js"), nil, timeout); out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "test/a.js") {
+	if out, _ := run(t, model.Own, folder(t, "a.js", "test/a.js"), nil, timeout); out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "test/a.js") {
 		t.Errorf("example: %+v", out.coverage)
 	}
 }
@@ -211,5 +212,48 @@ func TestPacks(t *testing.T) {
 		if len(f.calls) != 0 || !out.has(model.Failed, true, "rule pack") {
 			t.Errorf("%s: %d runs, %+v", bad, len(f.calls), out.coverage)
 		}
+	}
+}
+
+// A jump to a label makes the engine give up on a file without saying so.
+func TestLabelsAreNotSilent(t *testing.T) {
+	r := output([]string{"a.js"}, hit(labelRule, "a.js", 1, 1, false))
+	out, f := run(t, model.Vet, folder(t, "a.js"), nil, r)
+	if len(out.findings) != 0 || !out.has(model.Failed, true, "not fully checked, because of jumps to labels: a.js") {
+		t.Errorf("%+v", out)
+	}
+	if !slices.ContainsFunc(f.packs, func(p string) bool { return strings.HasSuffix(p, "limits.yml") }) {
+		t.Errorf("rules = %q", f.packs)
+	}
+	out, _ = run(t, model.Own, folder(t, "a.js"), nil, r)
+	if out.ignored != 0 || out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "jumps to labels: a.js") {
+		t.Errorf("own: %+v", out)
+	}
+}
+
+func TestHiddenCodeIsNamed(t *testing.T) {
+	root := folder(t, "a.js", "payload.txt", "sub/.git/x.js", "old.es6", "README")
+	os.WriteFile(filepath.Join(root, "run"), []byte("#!/usr/bin/env node\nx"), 0o600)
+	os.WriteFile(filepath.Join(root, "job"), []byte("#!/usr/bin/python3 -u\nx"), 0o600)
+	os.Symlink("payload.txt", filepath.Join(root, "server.js"))
+	os.Symlink("a.js", filepath.Join(root, "same.js")) // its target is read anyway
+	out, _ := run(t, model.Vet, root, nil, output([]string{"a.js"}))
+	i := slices.IndexFunc(out.coverage, func(c model.Coverage) bool { return c.Status == model.Failed && c.Required })
+	if i < 0 {
+		t.Fatalf("%+v", out.coverage)
+	}
+	if d := out.coverage[i].Detail; d != "could not read job, old.es6, run and 2 more" {
+		t.Errorf("detail = %q", d)
+	}
+	if out, _ = run(t, model.Own, root, nil, output([]string{"a.js"})); out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "could not read job") {
+		t.Errorf("own: %+v", out.coverage)
+	}
+}
+
+func TestTimeoutInExampleBeforeUse(t *testing.T) {
+	r := output([]string{"demo/a.js"})
+	r["errors"] = []any{object{"type": "Timeout", "path": "demo/a.js"}}
+	if out, _ := run(t, model.Vet, folder(t, "demo/a.js"), nil, r); !out.has(model.Failed, true, "demo/a.js") {
+		t.Errorf("%+v", out.coverage)
 	}
 }

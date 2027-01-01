@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -67,10 +68,10 @@ func TestTerminalGroupsManyNotes(t *testing.T) {
 		cov = append(cov, model.Coverage{Part: "package contents", Status: model.Skipped, Detail: "link skipped: x"})
 	}
 	got := text(t, model.ScanResult{Rating: model.Low, Coverage: cov})
-	if n := strings.Count(got, "link skipped"); n != 3 {
-		t.Errorf("%d notes shown; want 3", n)
+	if n := strings.Count(got, "link skipped"); n != 10 {
+		t.Errorf("%d notes shown; want 10", n)
 	}
-	has(t, got, "and 57 more")
+	has(t, got, "and 50 more")
 }
 
 func TestTerminalHidesControlCharacters(t *testing.T) {
@@ -135,5 +136,20 @@ func TestTerminalGroupsRepeats(t *testing.T) {
 	got = text(t, model.ScanResult{Findings: []model.Finding{{ID: "x", Title: "t", Severity: model.High}, {ID: "x", Title: "t", Severity: model.Low}}})
 	if strings.Count(got, " t\n") != 2 {
 		t.Errorf("different severities were merged:\n%s", got)
+	}
+}
+
+func TestProblemsAreNotCut(t *testing.T) {
+	var r model.ScanResult
+	for i := range 6 {
+		r.Coverage = append(r.Coverage, model.Coverage{Part: "code", Status: model.Skipped, Detail: fmt.Sprintf("note %d", i)})
+	}
+	for _, e := range []string{"commit a", "commit b"} {
+		r.Findings = append(r.Findings, model.Finding{ID: "k", Title: "t", Evidence: e, Location: model.Location{File: "c.py"}})
+	}
+	var b strings.Builder
+	Terminal(&b, r)
+	if !strings.Contains(b.String(), "note 5") || !strings.Contains(b.String(), "commit a (and 1 more)") {
+		t.Error(b.String())
 	}
 }

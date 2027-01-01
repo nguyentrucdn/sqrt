@@ -7,3 +7,14 @@ export function handler(req: Request, res: Response) {
   cp.exec('ls ' + req.params.dir, () => {}) // finds
   spawn('sh', ['-c', host], { shell: true }) // finds
 }
+const execAsync = promisify(exec)
+export async function second(req: Request, res: Response) {
+  await execAsync('ping ' + req.query.host) // finds
+  execFile('sh', ['-c', req.query.cmd]) // finds
+  spawn('bash', ['-c', req.query.cmd]) // finds
+  const { cmd } = await req.json()
+  execSync(`ls ${cmd}`) // finds
+}
+app.get('/c', (c) => {
+  exec('ls ' + c.req.query('dir')) // finds
+})

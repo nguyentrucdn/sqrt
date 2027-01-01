@@ -11,3 +11,11 @@ app.get('/a', async (req, res) => {
 function lookup(name) {
   return pool.query("SELECT * FROM users WHERE name = '" + name + "'") // finds
 }
+app.get('/b', async (req, res) => {
+  await knex('t').whereRaw('a = ' + req.query.a) // finds
+  await knex('t').orderByRaw(req.query.sort) // finds
+  await pool.query({ text: 'SELECT ' + req.query.col }) // finds
+})
+export async function GET(req, { params }) {
+  return db.query(`SELECT * FROM t WHERE id = ${params.id}`) // finds
+}

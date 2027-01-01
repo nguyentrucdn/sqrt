@@ -85,8 +85,10 @@ func failed(err error) []model.Coverage {
 func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string) ([]model.Finding, []model.Coverage) {
 	packages, estimated, resolveErr := c.resolve(ctx, s.Target)
 	// The package's own copies of its dependencies are what really gets installed.
+	known := map[pkg]bool{newPkg(s.Target.Kind, s.Target.Name, s.Target.Version): true}
 	v := takeInventory(s.Root)
 	for p := range v.installed {
+		known[p] = true
 		if !slices.Contains(packages, p) {
 			packages = append(packages, p)
 		}
@@ -106,6 +108,12 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 		return nil, failed(err)
 	}
 	v.locate(got.findings)
+	if estimated {
+		markEstimated(got.findings, known)
+	}
+	if resolveErr != nil && estimated {
+		return got.findings, failed(fmt.Errorf("exact versions were estimated; %w", resolveErr))
+	}
 	if resolveErr != nil {
 		return got.findings, failed(resolveErr)
 	}
@@ -117,6 +125,21 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 		detail += "; exact versions were estimated"
 	}
 	return got.findings, []model.Coverage{{Part: part, Required: true, Status: model.Completed, Detail: detail}}
+}
+
+// markEstimated lowers the confidence of flaws in versions we only expect npm to install.
+func markEstimated(findings []model.Finding, known map[pkg]bool) {
+	for i := range findings {
+		f := &findings[i]
+		certain := f.Location.File != ""
+		for p := range known {
+			certain = certain || strings.HasPrefix(f.Evidence, p.name+" "+p.version+" (")
+		}
+		if !certain {
+			f.Confidence = model.Likely
+			f.Why = "This version fits what the package asks for, but it is an estimate: npm may install a newer, fixed version."
+		}
+	}
 }
 
 func (c Check) checkFolder(ctx context.Context, s *model.Snapshot, mode model.Mode, work string, out model.Sink) ([]model.Finding, []model.Coverage) {

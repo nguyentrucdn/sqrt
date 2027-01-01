@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -64,7 +65,10 @@ type report struct {
 		Type          json.RawMessage // a name, or a list that starts with one
 		Message, Path string
 	}
-	Paths struct{ Scanned []string }
+	Paths struct {
+		Scanned []string
+		Skipped []struct{ Path, Reason string }
+	}
 }
 
 // Run reports risky code, and names what it could not read.
@@ -119,7 +123,12 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		}
 	}
 	seen := map[string]bool{}
+	var labels []string
 	for _, r := range all.Results {
+		if id(r) == labelRule {
+			labels = append(labels, path.Clean(r.Path))
+			continue
+		}
 		k := key(r)
 		if seen[k] {
 			continue // the same line, reached from another input
@@ -139,6 +148,15 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 	unread := slices.DeleteFunc(slices.Clone(v.files), func(p string) bool { return read[p] })
 	complete := true
+	// problem reports something unchecked. Before using an app, that is never a detail.
+	problem := func(important bool, detail string) {
+		if mode == model.Vet || important {
+			complete = false
+			fail(errors.New(detail))
+		} else {
+			note("%s", detail)
+		}
+	}
 	var partly, slow []string
 	for _, e := range all.Errors {
 		switch {
@@ -146,21 +164,17 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 			slow = append(slow, path.Clean(e.Path))
 		case bytes.Contains(e.Type, []byte(`"PartialParsing"`)):
 			partly = append(partly, path.Clean(e.Path))
-		case e.Path != "" && place.IsExample(e.Path):
-			note("%s: %s", e.Path, e.Message)
 		default:
-			complete = false
-			fail(errors.New(strings.TrimPrefix(e.Path+": "+e.Message, ": ")))
+			problem(!place.IsExample(e.Path), strings.TrimPrefix(e.Path+": "+e.Message, ": "))
 		}
 	}
 	slices.Sort(slow)
 	for _, p := range slices.Compact(slow) {
-		if detail := "took too long to check: " + p; place.IsExample(p) {
-			note("%s", detail)
-		} else {
-			complete = false
-			fail(errors.New(detail))
-		}
+		problem(!place.IsExample(p), "took too long to check: "+p)
+	}
+	if len(labels) > 0 {
+		slices.Sort(labels)
+		problem(false, "not fully checked, because of jumps to labels: "+some(slices.Compact(labels)))
 	}
 	if len(partly) > 0 {
 		slices.Sort(partly)
@@ -169,8 +183,25 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	if len(unread) == len(v.files) {
 		complete = false
 		fail(fmt.Errorf("could not read any code: %s", some(unread)))
-	} else if len(unread) > 0 {
-		note("minified or unsupported, not read: %s", some(unread))
+	} else {
+		minified := map[string]bool{}
+		for _, s := range all.Paths.Skipped {
+			minified[path.Clean(s.Path)] = s.Reason == "always_skipped"
+		}
+		var small, other []string
+		for _, p := range unread {
+			if minified[p] {
+				small = append(small, p)
+			} else {
+				other = append(other, p)
+			}
+		}
+		if len(small) > 0 {
+			note("minified, not read: %s", some(small))
+		}
+		if len(other) > 0 {
+			problem(false, "could not read "+some(other))
+		}
 	}
 	if complete {
 		done.Detail = "1 JavaScript, TypeScript and Python file read"
@@ -182,8 +213,31 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	return nil
 }
 
+// A bug in Opengrep 2.2.0 stops taint rules for a whole file that uses "break label"
+// or "continue label", without a message. This rule finds those files.
+const (
+	labelRule = "sqrt-label-jump"
+	limits    = `{"rules": [{"id": "sqrt-label-jump", "languages": ["javascript", "typescript"], "severity": "INFO", "message": "jump to a label",
+		"pattern-either": [{"pattern": "break $L;"}, {"pattern": "continue $L;"}]}]}`
+)
+
+// script matches the first line of a program without a file extension.
+var script = regexp.MustCompile(`^#!.*\b(node|deno|bun|tsx|python[0-9.]*)\b`)
+
+func isScript(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, 128)
+	n, _ := f.Read(head)
+	first, _, _ := bytes.Cut(head[:n], []byte("\n"))
+	return script.Match(first)
+}
+
 var supported = map[string]bool{
-	".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".py": true,
+	".js": true, ".jsx": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".mts": true, ".cts": true, ".es6": true, ".py": true,
 }
 
 var unsupported = map[string]string{
@@ -206,14 +260,21 @@ func list(root string) (inventory, error) {
 			}
 			return nil
 		}
-		if d.IsDir() && d.Name() == ".git" {
+		rel, ext := place.Relative(root, p), strings.ToLower(filepath.Ext(p))
+		if d.IsDir() && rel == ".git" {
 			return fs.SkipDir
 		}
-		if !d.Type().IsRegular() {
+		if d.Type()&fs.ModeSymlink != 0 && supported[ext] {
+			real, err := filepath.EvalSymlinks(p)
+			if err == nil && place.Relative(root, real) != "" && supported[strings.ToLower(filepath.Ext(real))] {
+				return nil // read under its own name
+			}
+		} else if !d.Type().IsRegular() {
 			return nil
 		}
-		rel, ext := place.Relative(root, p), strings.ToLower(filepath.Ext(p))
 		switch {
+		case ext == "" && isScript(p):
+			v.files = append(v.files, rel)
 		case !supported[ext] && unsupported[ext] == "":
 		case strings.Contains("/"+rel, "/node_modules/") || strings.Contains("/"+rel, "/site-packages/"):
 			v.installed++
@@ -236,6 +297,11 @@ func (c Check) rules(work, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	own := filepath.Join(work, "limits")
+	if err := errors.Join(os.Mkdir(own, 0o700), os.WriteFile(filepath.Join(own, "limits.yml"), []byte(limits), 0o600)); err != nil {
+		return nil, err
+	}
+	dirs = append(dirs, own)
 	for _, p := range c.Packs {
 		real, err := filepath.Abs(p)
 		if err == nil {

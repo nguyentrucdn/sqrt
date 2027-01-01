@@ -2,7 +2,7 @@ package deps
 
 import (
 	"cmp"
-	"fmt"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -28,27 +28,30 @@ var (
 	hyphenate = regexp.MustCompile(`^(\S+)\s+-\s+(\S+)$`)
 )
 
+// errUnusual does not quote the range, which can be a link that holds a password.
+var errUnusual = errors.New("unusual version range")
+
 // parsePartial also returns how many of the three numbers were given.
 func parsePartial(s string) (v semver, given int, err error) {
 	m := partial.FindStringSubmatch(s)
 	if m == nil {
-		return v, 0, fmt.Errorf("cannot read version %q", s)
+		return v, 0, errUnusual
 	}
 	for i, p := range m[1:4] {
 		if p == "" || strings.ContainsAny(p, "xX*") {
 			continue
 		}
 		if given != i { // such as 1.x.3
-			return v, 0, fmt.Errorf("cannot read version %q", s)
+			return v, 0, errUnusual
 		}
 		if v.n[i], err = strconv.Atoi(p); err != nil {
-			return v, 0, fmt.Errorf("cannot read version %q", s)
+			return v, 0, errUnusual
 		}
 		given++
 	}
 	if m[4] != "" {
 		if given < 3 {
-			return v, 0, fmt.Errorf("cannot read version %q", s)
+			return v, 0, errUnusual
 		}
 		v.pre = strings.Split(m[4], ".")
 	}
@@ -103,7 +106,7 @@ func bounds(s string) ([]bound, error) {
 	}
 	if given == 0 {
 		if op == "<" || op == ">" {
-			return nil, fmt.Errorf("cannot read range %q", s)
+			return nil, errUnusual
 		}
 		return nil, nil
 	}

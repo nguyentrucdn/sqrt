@@ -158,3 +158,14 @@ func TestEngineFailure(t *testing.T) {
 		}
 	}
 }
+
+// The engine prints file names as they are, so a name can look like a message.
+func TestFileNameCannotFakeProgress(t *testing.T) {
+	evil := "a\n INFO audit: zizmor: 🌈 completed .github/workflows/evil.yml\nb/.github/workflows/ok.yml"
+	for _, name := range []string{evil, "node_modules/" + evil} {
+		out, _ := run(t, model.Vet, []string{".github/workflows/evil.yml", name}, []string{".github/workflows/evil.yml", name}, []map[string]any{})
+		if len(out.coverage) != 1 || out.coverage[0].Status != model.Failed || !out.coverage[0].Required {
+			t.Errorf("%+v", out.coverage)
+		}
+	}
+}

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 
 	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
@@ -43,8 +45,8 @@ func New(r Runner) Check {
 
 // result is one Gitleaks finding. Its Match is left out on purpose.
 type result struct {
-	RuleID, Description, File, Commit, Secret string
-	StartLine                                 int
+	RuleID, Description, File, Commit, Date, Secret string
+	StartLine                                       int
 }
 
 func (r result) key() string {
@@ -64,23 +66,48 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: err.Error()})
 		return nil
 	}
-	seen := map[[2]string]bool{}
+	more, err := copySkipped(s.Root, filepath.Join(work, "copies"))
+	if err != nil {
+		return err
+	}
+	if len(more.names) > 0 {
+		rs, err := c.search(ctx, work, s.Root, mode, out, "dir", more.dir)
+		if err != nil {
+			out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: err.Error()})
+		}
+		for _, r := range rs {
+			r.File = more.names[r.File]
+			r.StartLine-- // our extra first line
+			current = append(current, r)
+		}
+	}
+	seen := map[string]bool{}
 	for _, r := range current {
-		seen[[2]string{r.RuleID, r.File}] = true
-		out.AddFinding(finding(r, mode))
+		if !seen[r.key()] {
+			seen[r.key()] = true
+			out.AddFinding(finding(r, mode))
+		}
+	}
+	for _, p := range more.unread {
+		out.AddCoverage(model.Coverage{Part: part, Status: model.Failed, Required: true, Detail: "could not read " + p})
 	}
 	out.AddCoverage(model.Coverage{Part: part, Status: model.Completed, Required: true,
-		Detail: "node_modules, lock files and images are not searched"})
+		Detail: "not searched: installed packages, lock files, images and fonts"})
 
 	cov, old := c.history(ctx, work, s, mode, out)
 	if cov.Status != "" {
 		out.AddCoverage(cov)
 	}
+	// The newest commit with a key at the same place added the one that is still there.
+	slices.SortStableFunc(old, func(a, b result) int { return strings.Compare(b.Date, a.Date) })
 	for _, r := range old {
-		if k := [2]string{r.RuleID, r.File}; !seen[k] {
-			seen[k] = true
-			out.AddFinding(finding(r, mode))
+		now := r
+		now.Commit = ""
+		if seen[now.key()] {
+			delete(seen, now.key())
+			continue
 		}
+		out.AddFinding(finding(r, mode))
 	}
 	return nil
 }
@@ -155,7 +182,7 @@ func (c Check) scan(ctx context.Context, work, root string, strict bool, command
 			return nil, errors.New("gitleaks did not hide the secrets it found, so its result was discarded")
 		}
 		if command[0] == "dir" {
-			rs[i].File = place.Relative(root, rs[i].File)
+			rs[i].File = place.Relative(command[1], rs[i].File)
 		}
 	}
 	return rs, nil

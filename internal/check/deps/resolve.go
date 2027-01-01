@@ -32,7 +32,7 @@ func (c Check) resolve(ctx context.Context, t model.Target) (list []pkg, estimat
 	list, err = c.lookUp(ctx, self)
 	if err == errNoList && t.Kind == "npm" {
 		list, err = c.estimate(ctx, self)
-		return list, true, err
+		return list, err != errNoList, err
 	}
 	return list, false, err
 }

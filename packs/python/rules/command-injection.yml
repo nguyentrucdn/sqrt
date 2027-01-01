@@ -116,7 +116,7 @@
             {
               "metavariable-regex": {
                 "metavariable": "$M",
-                "regex": "^(get|post|put|patch|delete|route|api_route)$"
+                "regex": "^(get|post|put|patch|delete|route|api_route|websocket)$"
               }
             },
             {
@@ -165,6 +165,9 @@
                 },
                 {
                   "pattern": "asyncio.create_subprocess_shell($C, ...)"
+                },
+                {
+                  "pattern": "subprocess.$F([$SH, \"-c\", $C, ...], ...)"
                 }
               ]
             },
@@ -189,6 +192,58 @@
         },
         {
           "pattern": "shlex.quote(...)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X not in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M.get($K, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "len(...)"
+        },
+        {
+          "pattern": "$A == $B"
         }
       ]
     }

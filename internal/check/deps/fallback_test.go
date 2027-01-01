@@ -111,3 +111,26 @@ func TestNoEstimateForPyPI(t *testing.T) {
 		t.Errorf("coverage = %+v", c)
 	}
 }
+
+func TestEstimatedFlawsAreNotConfirmed(t *testing.T) {
+	list := []model.Finding{newFinding("a", "1.5.0", []string{"G-1"}, "8", "flaw"), newFinding("new", "1.0.0", []string{"G-2"}, "8", "flaw")}
+	markEstimated(list, map[pkg]bool{{"npm", "new", "1.0.0"}: true})
+	if f := list[0]; f.Confidence != model.Likely || !strings.Contains(f.Why, "npm may install a newer") {
+		t.Errorf("%+v", f)
+	}
+	if list[1].Confidence != model.Confirmed {
+		t.Errorf("a version we know for certain was changed: %+v", list[1])
+	}
+}
+
+func TestErrorsDoNotQuoteLinks(t *testing.T) {
+	b := known()
+	b["/npm/new/1.0.0"] = `{"dependencies":{"a":"git+https://me:topsecret@github.com/x/y.git"}}`
+	if c, _ := scanNew(t, "npm", b); strings.Contains(c.Detail, "topsecret") || !strings.Contains(c.Detail, "estimated") {
+		t.Errorf("%+v", c)
+	}
+	loose, _ := looseRequirements([]byte("git+https://me:topsecret@github.com/x/y.git@v1\nfoo @ https://me:topsecret@x.org/a\n-e git+ssh://topsecret@x/y#egg=bar\n-e topsecret@x\n"))
+	if got := strings.Join(loose, ","); got != "a link,foo,bar,an unusual line" {
+		t.Errorf("loose = %q", got)
+	}
+}

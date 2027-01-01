@@ -5,3 +5,8 @@ export async function GET(request: NextRequest) {
   await axios({ method: 'get', url: target }) // finds
   https.get(`https://${target}/x`) // finds
 }
+export async function POST(request: NextRequest) {
+  const body = await request.json()
+  await fetch(`https://good.example@${body.host}/x`) // finds
+  await fetch(process.env.API_URL + body.path) // finds
+}

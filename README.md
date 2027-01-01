@@ -40,10 +40,10 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 
 ## Known limits
 
-- deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one. For PyPI, it checks only the package itself and says **INCOMPLETE**.
-- Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed.
+- deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one, so flaws found this way are marked LIKELY. For PyPI, it checks only the package itself and says **INCOMPLETE**.
+- Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed. JavaScript files that use `break` or `continue` with a label cannot be fully checked yet, and are named.
 - Minified files and installed packages (`node_modules`, `site-packages`) are not checked for code flaws. Very large files may take too long, and are then reported as **INCOMPLETE**.
-- Git history is searched for secrets only in your own app. Secrets in `node_modules`, lock files and images are not searched.
+- Git history is searched for secrets only in your own app. Installed packages, lock files, images and fonts are not searched for secrets, and archives are not opened.
 - These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
 - Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
 - Links inside archives are skipped. Only one wheel per PyPI release is fetched.

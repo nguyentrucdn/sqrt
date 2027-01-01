@@ -2,9 +2,11 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,5 +107,16 @@ func TestChecksRunTogether(t *testing.T) {
 	r := scan(nil, map[string]Check{"b": meet(b, a, "b"), "a": meet(a, b, "a")})
 	if len(r.Coverage) != 2 || r.Coverage[0].Part != "a" || r.Coverage[1].Part != "b" || r.Incomplete {
 		t.Errorf("coverage = %+v", r.Coverage)
+	}
+}
+
+func TestLinksNeverShowPasswords(t *testing.T) {
+	r := scan([]string{"odd: https://me:top/secret@x.org/p?token=secret, next"}, map[string]Check{"a": checkFunc(func(out model.Sink) error {
+		out.AddFinding(model.Finding{ID: "1", Evidence: "see git+https://secret@x.org/p"})
+		return errors.New("get https://x.org/a?key=secret: failed")
+	})})
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), "secret") || !strings.Contains(string(b), "https://x.org/…") || !strings.Contains(string(b), "failed") {
+		t.Errorf("%s", b)
 	}
 }
