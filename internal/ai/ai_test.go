@@ -449,7 +449,9 @@ func TestSecondLook(t *testing.T) {
 		keeps   bool
 	}{
 		"holds":              {say(true, map[string]any{"attack": "x", "stopped_by": "", "holds": true}), true},
-		"does not hold":      {say(true, map[string]any{"attack": "", "stopped_by": "a filter", "holds": false}), false},
+		"does not hold":      {say(true, map[string]any{"attack": "", "file": "app.rb", "line": 2, "stopped_by": good()["quote"], "holds": false}), false},
+		"invented proof":     {say(true, map[string]any{"attack": "", "file": "app.rb", "line": 2, "stopped_by": "return if user.can_read?(order)", "holds": false}), true},
+		"no proof":           {say(true, map[string]any{"attack": "", "holds": false}), true},
 		"did not look":       {say(false, map[string]any{"attack": "", "stopped_by": "a filter", "holds": false}), true},
 		"contradicts itself": {say(true, map[string]any{"attack": "send id 7", "stopped_by": "", "holds": false}), true},
 		"no clear answer":    {say(true, map[string]any{"attack": ""}), true},
@@ -461,7 +463,7 @@ func TestSecondLook(t *testing.T) {
 		if (len(out.findings) == 1) != tt.keeps || s.doubts != 1 {
 			t.Errorf("%s: %+v", name, out)
 		}
-		if named := strings.Contains(out.text(), "withdrawn after a second look: Anyone can read any order (app.rb:2)"); named == tt.keeps {
+		if named := strings.Contains(out.text(), model.Withdrawn) && strings.Contains(out.text(), "Anyone can read any order (app.rb:2)"); named == tt.keeps {
 			t.Errorf("%s: %s", name, out.text())
 		}
 	}

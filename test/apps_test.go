@@ -76,7 +76,7 @@ func TestAccessOnRealApps(t *testing.T) {
 						break
 					}
 					if ctx.Err() != nil {
-						t.Skipf("the app did not start: %s", messages.String())
+						t.Fatalf("the app did not start: %s", messages.String())
 					}
 					time.Sleep(100 * time.Millisecond)
 				}

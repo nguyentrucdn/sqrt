@@ -74,11 +74,17 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, _ model.Mode, out mod
 		out.AddFinding(model.Finding{ID: id, Class: class, Title: title, Evidence: evidence, Why: why, Fix: fix, Producer: "sqrt", Severity: level, Confidence: model.Confirmed})
 	}
 	now, this := c.Now(), history[at]
-	// Older release lines get fixes too, so compare with what came just before in time.
-	before := history[:at]
-	if age := now.Sub(this.at); age < fresh && at > 0 {
-		add("E6", "release-is-new", "This version is very new", model.Low, fmt.Sprintf("released %s", ago(age)),
-			"Most hijacked releases are found and removed within days.", "If you are not in a hurry, wait a week or use the version before it: "+history[at-1].version+".")
+	// A hijacker may publish several versions in a row, so compare with the time before that.
+	before := slices.DeleteFunc(slices.Clone(history[:at]), func(r release) bool { return this.at.Sub(r.at) < fresh })
+	if age := now.Sub(this.at); now.Sub(history[0].at) < fresh {
+		add("E6", "package-is-new", "This package is very new", model.Low, fmt.Sprintf("first released %s", ago(now.Sub(history[0].at))),
+			"Harmful packages are often found and removed within days.", "If you are not in a hurry, wait a week. Check that it is the package you meant.")
+	} else if age < fresh {
+		fix := "If you are not in a hurry, wait a week."
+		if len(before) > 0 {
+			fix = "If you are not in a hurry, wait a week or use an older version: " + before[len(before)-1].version + "."
+		}
+		add("E6", "release-is-new", "This version is very new", model.Low, fmt.Sprintf("released %s", ago(age)), "Most hijacked releases are found and removed within days.", fix)
 	}
 	if len(before) >= regular && this.publisher != "" {
 		known := map[string]bool{}
@@ -86,23 +92,23 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, _ model.Mode, out mod
 			known[r.publisher] = true
 		}
 		if !known[this.publisher] && !known[""] {
-			add("E6", "release-new-publisher", "Published by someone new", model.Low, fmt.Sprintf("%s published this version, and none of the %d before it", this.publisher, len(before)),
+			add("E6", "release-new-publisher", "Published by someone new", model.Low, fmt.Sprintf("%s published this version, and none of the %d versions older than a week before it", this.publisher, len(before)),
 				"It can be a new member of the team, or someone who took over an account.", "Check the project's site or repository for news about a new maintainer.")
 		}
 	}
 	if recent := before[max(0, len(before)-regular):]; len(recent) == regular && !this.signed && all(recent, func(r release) bool { return r.signed }) {
-		add("E6", "release-record-missing", "The signed build record is missing", model.Medium, fmt.Sprintf("the %d versions before this one have one", regular),
-			"Those versions show which source and build they came from. In several attacks, the harmful version was published by hand and had no record.", "Use the version before it until the project explains this.")
+		add("E6", "release-record-missing", "The signed build record is missing", model.Medium, fmt.Sprintf("the last %d versions from more than a week earlier have one", regular),
+			"Those versions show which source and build they came from. In several attacks, the harmful version was published by hand and had no record.", "Use "+before[len(before)-1].version+" until the project explains this.")
 	}
 	if len(before) >= regular && this.installs && !slices.ContainsFunc(before, func(r release) bool { return r.installs }) {
-		add("E6", "release-new-install-script", "An install script appeared in this version", model.Medium, fmt.Sprintf("none of the %d versions before it had one", len(before)),
+		add("E6", "release-new-install-script", "An install script appeared in this version", model.Medium, fmt.Sprintf("none of the %d versions older than a week before it had one", len(before)),
 			"Attackers who take over a package usually add one, because it runs without anyone using the package.", "Read the script before you install this version.")
 	}
 	if like := lookalike(s.Target.Kind, s.Target.Name); like != "" && now.Sub(history[0].at) < young {
 		add("E4", "name-like-popular", "Its name is almost that of a popular package", model.Medium, s.Target.Name+" looks like "+like,
 			"Attackers publish packages under misspelled names and wait for typing mistakes.", "Check that you did not mean "+like+".")
 	}
-	out.AddCoverage(model.Coverage{Part: part, Status: model.Completed, Detail: fmt.Sprintf("compared with %s before it", count(len(before)))})
+	out.AddCoverage(model.Coverage{Part: part, Status: model.Completed, Detail: fmt.Sprintf("compared with %s from more than a week before it", count(len(before)))})
 	return nil
 }
 

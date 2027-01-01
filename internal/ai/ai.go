@@ -169,7 +169,7 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	}
 	for _, t := range talks {
 		for _, f := range t.dropped { // nothing disappears without a word
-			note(model.Completed, "withdrawn after a second look: %s (%s:%d)", f.Title, f.Location.File, f.Location.Line)
+			out.AddCoverage(model.Coverage{Part: model.Withdrawn, Status: model.Skipped, Detail: fmt.Sprintf("%s (%s:%d)", f.Title, f.Location.File, f.Location.Line)})
 		}
 	}
 	if n := v.Extra(); n > 0 {

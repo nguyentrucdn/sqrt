@@ -80,9 +80,10 @@ func TestSignals(t *testing.T) {
 		"ordinary":           {append(times(6, usual), version{days: 30, by: "ann", signed: true}), ""},
 		"new":                {append(times(6, usual), version{days: 2, by: "ann", signed: true}), "E6 release-is-new LOW"},
 		"hijacked":           {append(times(6, usual), version{days: 1, by: "eve", installs: true}), "E6 release-is-new LOW|E6 release-new-install-script MEDIUM|E6 release-new-publisher LOW|E6 release-record-missing MEDIUM"},
+		"hijacked twice":     {append(times(6, usual), version{days: 1, by: "eve", installs: true}, version{days: 1, by: "eve", installs: true}), "E6 release-is-new LOW|E6 release-new-install-script MEDIUM|E6 release-new-publisher LOW|E6 release-record-missing MEDIUM"},
 		"always had scripts": {append(times(6, version{by: "ann", installs: true}), version{days: 30, by: "ann", installs: true}), ""},
 		"short history":      {append(times(2, usual), version{days: 30, by: "bob", installs: true}), ""},
-		"first release":      {[]version{{days: 1, by: "ann"}}, ""},
+		"first release":      {[]version{{days: 1, by: "ann"}}, "E6 package-is-new LOW"},
 		"never signed":       {append(times(6, version{by: "ann"}), version{days: 30, by: "ann"}), ""},
 	} {
 		if got := strings.Join(check(t, "npm", "some-tool", tt.vs...).found, "|"); got != tt.want {

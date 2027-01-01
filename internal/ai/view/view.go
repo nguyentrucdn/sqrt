@@ -231,6 +231,9 @@ func (v *View) Reader() *Reader { return &Reader{v: v, shown: map[string]map[int
 // Any reports whether this conversation was shown any part of a file.
 func (r *Reader) Any() bool { return len(r.shown) > 0 }
 
+// Saw reports whether a line was shown.
+func (r *Reader) Saw(name string, line int) bool { return r.shown[tidy(name)][line] }
+
 func (r *Reader) show(name string, line int) {
 	if r.shown[name] == nil {
 		r.shown[name] = map[int]bool{}

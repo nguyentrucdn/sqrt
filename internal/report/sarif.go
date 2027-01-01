@@ -54,11 +54,15 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		// The score belongs to a rule, so a rule with two scores is listed twice.
 		id := Clean(cmp.Or(f.ID, "finding")) + "/" + map[string]string{"2.0": "low", "5.0": "medium", "8.0": "high", "9.0": "critical", "10.0": "critical"}[score]
 		at, ok := index[id]
+		title, reason, advice := cmp.Or(f.Title, f.ID), cmp.Or(f.Why, f.Title, f.ID), cmp.Or(f.Fix, "See the full report.")
+		if f.Confidence == model.AISuspected { // each of these has its own title, but they share a rule
+			title, reason, advice = "AI suspicion: "+f.ID, "An AI read the code and suspects a mistake. It can be wrong.", "Read the message of each result, and check the code yourself."
+		}
 		if !ok {
 			at = len(rules)
 			index[id] = at
-			rules = append(rules, object{"id": id, "name": Clean(cmp.Or(f.ID, "finding")), "shortDescription": object{"text": short(cmp.Or(f.Title, f.ID))}, "fullDescription": object{"text": short(cmp.Or(f.Why, f.Title, f.ID))},
-				"help": object{"text": short(cmp.Or(f.Fix, "See the full report."))}, "defaultConfiguration": object{"level": level},
+			rules = append(rules, object{"id": id, "name": Clean(cmp.Or(f.ID, "finding")), "shortDescription": object{"text": plain(short(title))}, "fullDescription": object{"text": plain(short(reason))},
+				"help": object{"text": plain(short(advice))}, "defaultConfiguration": object{"level": level},
 				"properties": object{"security-severity": score, "tags": []string{"security", "sqrt-class-" + cmp.Or(f.Class, "none")}, "precision": precision(f.Confidence)}})
 		}
 		why, fix := "Why", "Fix"
@@ -74,7 +78,7 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		key := strings.Join([]string{f.ID, f.Location.File, f.Title, steady(f.Evidence)}, "\x00")
 		seen[key]++
 		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d", key, seen[key]))
-		results = append(results, object{"ruleId": id, "ruleIndex": at, "level": level, "message": object{"text": lines(text)},
+		results = append(results, object{"ruleId": id, "ruleIndex": at, "level": level, "message": object{"text": plain(lines(text))},
 			"locations": []object{{"physicalLocation": where}}, "partialFingerprints": object{"sqrt/v1": hex.EncodeToString(sum[:16])},
 			"properties": object{"confidence": f.Confidence, "severity": f.Severity, "producer": Clean(f.Producer), "experimental": f.Experimental}})
 	}
@@ -87,7 +91,11 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		if c.Required {
 			level = "warning"
 		}
-		notes = append(notes, object{"level": level, "message": object{"text": short("Not checked: " + c.Part + ": " + c.Detail)}})
+		about := "Not checked: "
+		if c.Part == model.Withdrawn {
+			about = ""
+		}
+		notes = append(notes, object{"level": level, "message": object{"text": plain(short(about + c.Part + ": " + c.Detail))}})
 	}
 	if n := len(r.Findings) - len(results); n > 0 {
 		notes = append(notes, object{"level": "warning", "message": object{"text": fmt.Sprintf("%d less important findings are left out of this file", n)}})
@@ -97,7 +105,7 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		for i, s := range p.Steps {
 			text += fmt.Sprintf(" %d. %s.", i+1, s.Text)
 		}
-		notes = append(notes, object{"level": "warning", "message": object{"text": short(text)}})
+		notes = append(notes, object{"level": "warning", "message": object{"text": plain(short(text))}})
 	}
 	e := json.NewEncoder(w)
 	e.SetIndent("", " ")
@@ -121,6 +129,9 @@ func precision(c model.Confidence) string {
 	}
 	return "low"
 }
+
+// plain breaks up [text](address), which this format would show as a link.
+func plain(s string) string { return strings.ReplaceAll(s, "](", "] (") }
 
 // lines cleans text but keeps its own line breaks.
 func lines(s string) string {

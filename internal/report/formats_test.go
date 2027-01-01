@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -121,5 +122,32 @@ func TestSARIF(t *testing.T) {
 	}
 	if x := r.Results[2]; x.Level != "warning" || x.Locations[0].PhysicalLocation.Region != nil || r.Tool.Driver.Rules[x.RuleIndex].Properties["security-severity"] != "5.0" {
 		t.Errorf("AI alone stays at medium: %+v", x)
+	}
+}
+
+func TestWithdrawnFindingsAreAlwaysNamed(t *testing.T) {
+	r := model.ScanResult{}
+	for i := range 15 {
+		r.Coverage = append(r.Coverage, model.Coverage{Part: "AI review", Status: model.Completed, Detail: "note"},
+			model.Coverage{Part: model.Withdrawn, Status: model.Skipped, Detail: fmt.Sprintf("claim number %d.", i)})
+	}
+	var sarif, page strings.Builder
+	SARIF(&sarif, r)
+	HTML(&page, r)
+	for name, got := range map[string]string{"terminal": text(t, r), "sarif": sarif.String(), "html": page.String()} {
+		if n := strings.Count(got, "claim number"); n != 15 {
+			t.Errorf("%s names %d of 15", name, n)
+		}
+	}
+}
+
+func TestSARIFHasNoLinksAndHonestTitles(t *testing.T) {
+	ai := func(title string) model.Finding {
+		return model.Finding{ID: "ai-access", Title: title, Evidence: "echo [safe](//evil.example/x)", Confidence: model.AISuspected, Severity: model.Medium}
+	}
+	var b strings.Builder
+	SARIF(&b, model.ScanResult{Findings: []model.Finding{ai("Title ONE"), ai("Title TWO")}})
+	if strings.Contains(b.String(), "](") || strings.Count(b.String(), "Title ONE") != 1 || strings.Count(b.String(), "Title TWO") != 1 {
+		t.Error(b.String())
 	}
 }

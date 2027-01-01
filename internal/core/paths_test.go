@@ -56,6 +56,22 @@ func TestTheftAtInstallIsCritical(t *testing.T) {
 	}
 }
 
+// Harmless files must not push a harmful one out of view.
+func TestManyFilesDoNotHideTheft(t *testing.T) {
+	r := model.ScanResult{Findings: []model.Finding{found("install-reads-keys", "zz.js", model.Likely)}, Facts: []model.Fact{fact("runs-at-install", "zz.js"), fact("uses-network", "zz.js")}}
+	for i := range 5000 {
+		f := fmt.Sprintf("a%d.js", i)
+		r.Facts = append(r.Facts, fact("runs-at-install", f), fact("uses-network", f))
+		if i < 20 {
+			r.Findings = append(r.Findings, found("js-steals-keys", f, model.AISuspected))
+		}
+	}
+	Connect(&r, rules(t))
+	if r.Rating != model.Critical || len(r.Paths) != maxPaths || !r.Paths[0].Critical {
+		t.Errorf("%s %+v", r.Rating, r.Paths)
+	}
+}
+
 func TestPathsAcrossFiles(t *testing.T) {
 	r := model.ScanResult{Findings: []model.Finding{found("dangerous-triggers", ".github/workflows/a.yml", model.Confirmed), found("cache-poisoning", ".github/workflows/b.yml", model.Likely)}}
 	Connect(&r, rules(t))

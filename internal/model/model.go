@@ -96,7 +96,8 @@ type Finding struct {
 	Experimental bool `json:"experimental,omitempty"`
 }
 
-// CoreClasses are the classes in docs/roadmap.md with a tested vulnerable and fixed sample.
+// CoreClasses are the classes in docs/roadmap.md that are tested with vulnerable and fixed samples.
+// The tests are listed in test/classes_live_test.go.
 var CoreClasses = []string{"A1", "A2", "A3", "A9", "A10", "B1", "B2", "B3", "B5", "B6", "B7", "D1", "E1", "E2", "E3", "E5", "F1", "F2", "F3", "I4", "L1", "L2"}
 
 // Fact is something observed, without a judgement. Path rules join facts and findings.
@@ -163,3 +164,7 @@ type Facter interface{ AddFact(Fact) }
 
 // Hider is a sink that also remembers places which must not leave this computer.
 type Hider interface{ AddHidden(Location) }
+
+// Withdrawn is the part of the coverage that names what the AI took back. Every report
+// shows all of it, because a clever target could have talked the AI out of it.
+const Withdrawn = "withdrawn by the AI after a second look"

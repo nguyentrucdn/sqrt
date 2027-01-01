@@ -119,6 +119,7 @@ func TestPython(t *testing.T) {
 		"build hook":     {map[string]string{"sdist/x-1/pyproject.toml": "[tool.ruff]\nx = 1\n[tool.poetry]\nbuild = 'b.py'\n", "sdist/x-1/b.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/b.py"}},
 		"style settings": {map[string]string{"sdist/x-1/pyproject.toml": "[tool.ruff.lint]\nper-file-ignores = {\"a.py\" = [\"E402\"]}\n[tool.mypy]\nfiles = ['a.py']\n", "sdist/x-1/a.py": "open(home + '/.aws/credentials')"}, nil},
 		"fake settings":  {map[string]string{"sdist/x-1/pyproject.toml": "[tool.poetry]\nx = \"\"\"\n[tool.ruff]\n\"\"\"\nbuild = 'b.py'\n", "sdist/x-1/b.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/b.py"}},
+		"only a comment": {map[string]string{"sdist/x-1/setup.py": "# put the login in ~/.netrc\nurlopen(u)"}, []string{"install-names-keys LOW sdist/x-1/setup.py"}},
 		"pth":            {map[string]string{"wheel/x.pth": "./lib\nimport x; x.go()\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
 		"harmful pth":    {map[string]string{"wheel/x-1.data/purelib/x.pth": "import os, subprocess; subprocess.Popen(['python'])\n"}, []string{"startup-file HIGH wheel/x-1.data/purelib/x.pth"}},
 		"setuptools":     {map[string]string{"wheel/distutils-precedence.pth": "import os; var = 'SETUPTOOLS_USE_DISTUTILS'; enabled = os.environ.get(var, 'local') == 'local'; enabled and __import__('_distutils_hack').add_shim(); \n"}, nil},

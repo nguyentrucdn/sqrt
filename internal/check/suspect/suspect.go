@@ -12,6 +12,7 @@ type Sign struct {
 	ID, Class, Title, Why string
 	Line                  int
 	Weak                  bool // names a key file, but nothing on that line reads or sends it
+	Mild                  bool // only in a comment, printed on the screen, or a file that web tools read for logins
 }
 
 type kind struct {
@@ -55,8 +56,10 @@ var kinds = []kind{
 		`\.(docker/config\.json|kube/config|git-credentials|netrc|gnupg)\b|application_default_credentials`,
 		`\bwallet\.dat\b|exodus\.wallet|Local Extension Settings|\bLogin Data\b|\bkey[34]\.db\b`,
 		`JSON\.stringify\(\s*process\.env\s*[,)]`,
-		// A plain copy of the environment is how Python code starts other programs.
-		`(?i)(data|json|body|content|payload|files|params|post|put|send\w*|dumps|str|repr|encode\w*)\b[^\n]{0,60}\bdict\(\s*os\.environ\s*\)|json\.dumps\(\s*(dict\()?os\.environ`,
+		// A plain copy of the environment is how Python code starts other programs, so these
+		// need a sign of sending. See also sentLater.
+		`(?i)\b(json|data|params|body|content|files)\s*=\s*dict\(\s*os\.environ\s*\)|\b(urlencode|dumps|str|repr|encode)\(\s*(dict\(\s*)?os\.environ\b`,
+		`(?i)\b(post|put|urlopen|request|send\w*)\([^\n]{0,200}[,(]\s*dict\(\s*os\.environ\s*\)|\b(post|put|urlopen|request|send\w*)\(\s*dict\(\s*os\.environ\s*\)`,
 	), nil},
 }
 
@@ -65,46 +68,120 @@ var (
 	verb    = regexp.MustCompile(`(?i)\b(read|open|cat|cp|scp|tar|zip|curl|wget|load|copy|upload|post|fetch|send|stringify|dumps|dict|type|get-content)`)
 )
 
-// In returns at most one sign of each kind, with the line where it first appears.
+// In returns at most one sign of each kind, with the line where it first appears. A strong
+// sign comes before a weak one, so a harmless line cannot cover a harmful one.
 func In(text string) []Sign {
 	var out []Sign
 	for _, k := range kinds {
-		first := -1
-		found := func(at int) {
-			if first < 0 || at < first {
-				first = at
+		best, rank := -1, 0
+		found := func(at, r int) {
+			if best < 0 || r < rank || r == rank && at < best {
+				best, rank = at, r
 			}
 		}
-		for _, p := range k.patterns {
-			if m := p.FindStringIndex(text); m != nil {
-				found(m[0])
+		if k.ID == "reads-keys" {
+			for _, p := range k.patterns {
+				keyLines(text, p, found)
+			}
+			if at := sentLater(text); at >= 0 {
+				found(at, strong)
+			}
+		} else {
+			for _, p := range k.patterns {
+				if m := p.FindStringIndex(text); m != nil {
+					found(m[0], strong)
+				}
 			}
 		}
 		for _, p := range k.near {
 			if at := p.find(text); at >= 0 {
-				found(at)
+				found(at, strong)
 			}
 		}
 		if k.ID == "hidden-code" {
 			if m := mangled.FindAllStringIndex(text, 10); len(m) == 10 {
-				found(m[0][0])
+				found(m[0][0], strong)
 			}
 		}
-		if first < 0 {
+		if best < 0 {
 			continue
 		}
 		s := k.Sign
-		if text[first] == '\n' {
-			first++ // the pattern began at the end of the line before
+		if text[best] == '\n' {
+			best++ // the pattern began at the end of the line before
 		}
-		s.Line = 1 + strings.Count(text[:first], "\n")
-		if k.ID == "reads-keys" {
-			line, _, _ := strings.Cut(text[strings.LastIndexByte(text[:first], '\n')+1:], "\n")
-			s.Weak = !verb.MatchString(line)
-		}
+		s.Line = 1 + strings.Count(text[:best], "\n")
+		s.Weak, s.Mild = rank >= weak, rank == mild
 		out = append(out, s)
 	}
 	return out
+}
+
+const (
+	strong = iota
+	weak
+	mild
+)
+
+var (
+	// A comment that holds no bracket cannot be code in another language or inside a text.
+	remark = regexp.MustCompile(`^\s*(//|#|\*)\s[^(){}\[\]` + "`" + `]*$`)
+	// The text just before a match that only prints it.
+	prints = regexp.MustCompile(`\bconsole\.(log|error|debug|info|warn)\(\s*$`)
+)
+
+// keyLines reports each place that names keys, and how strong a sign it is. It looks at
+// each line once, so its time does not depend on how often they occur.
+func keyLines(text string, p *regexp.Regexp, found func(at, rank int)) {
+	start, end, base := 0, -1, strong
+	for _, m := range p.FindAllStringIndex(text, -1) {
+		if m[0] > end || end < 0 {
+			start, end = strings.LastIndexByte(text[:m[0]], '\n')+1, len(text)
+			if i := strings.IndexByte(text[m[0]:], '\n'); i > 0 {
+				end = m[0] + i
+			}
+			switch line := text[start:end]; {
+			case remark.MatchString(line):
+				base = mild
+			case verb.MatchString(line):
+				base = strong
+			default:
+				base = weak
+			}
+		}
+		rank := base
+		if strings.Contains(text[m[0]:m[1]], "netrc") || prints.MatchString(text[max(start, m[0]-40):m[0]]) {
+			rank = mild
+		}
+		found(m[0], rank)
+		if rank == strong {
+			return
+		}
+	}
+}
+
+var (
+	copied = regexp.MustCompile(`\b(\w+)\s*=\s*(?:dict\(\s*os\.environ\s*\)|os\.environ\.copy\(\))`)
+	passed = regexp.MustCompile(`\b(?:json|data|params|body|content|files)\s*=\s*(\w+)\b|\b(?:post|put|urlencode|dumps|str|repr|send\w*)\((?:[^\n()]{0,200},)?\s*(\w+)\s*[,)]`)
+)
+
+// sentLater finds a copy of the environment that is handed to something that sends.
+func sentLater(text string) int {
+	names := map[string]int{}
+	for _, m := range copied.FindAllStringSubmatchIndex(text, -1) {
+		if n := text[m[2]:m[3]]; names[n] == 0 {
+			names[n] = m[0] + 1
+		}
+	}
+	if len(names) == 0 {
+		return -1
+	}
+	for _, m := range passed.FindAllStringSubmatch(text, -1) {
+		if at := names[m[1]+m[2]]; at > 0 {
+			return at - 1
+		}
+	}
+	return -1
 }
 
 // find reads the text once for each half, so its time does not depend on how often they occur.

@@ -188,7 +188,9 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		if shown[c.Part]++; shown[c.Part] == 1 {
 			order = append(order, c.Part)
 		}
-		if c.Status != model.Completed {
+		if c.Part == model.Withdrawn {
+			limit[c.Part] = len(coverage)
+		} else if c.Status != model.Completed {
 			limit[c.Part] = maxProblems
 		}
 		if shown[c.Part] <= max(maxNotes, limit[c.Part]) {

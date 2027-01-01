@@ -382,8 +382,13 @@ func (c *scan) fact(kind, rel string, line int, detail string) {
 }
 
 func (c *scan) sign(s suspect.Sign, rel string, line int, evidence string) {
-	c.add(model.Finding{ID: "install-" + s.ID, Class: s.Class, Title: "While installing, it " + s.Title, Severity: model.High, Confidence: model.Likely,
-		Evidence: evidence, Why: s.Why, Fix: "Do not install it until you know why it does this.", Location: model.Location{File: rel, Line: line}})
+	f := model.Finding{ID: "install-" + s.ID, Class: s.Class, Title: "While installing, it " + s.Title, Severity: model.High, Confidence: model.Likely,
+		Evidence: evidence, Why: s.Why, Fix: "Do not install it until you know why it does this.", Location: model.Location{File: rel, Line: line}}
+	if s.Mild {
+		f.ID, f.Title, f.Severity = "install-names-keys", "A file that runs while installing mentions saved logins or settings", model.Low
+		f.Why, f.Fix = "It may only be a comment, a message, or a login file that download tools read.", "Read that line if you want to be sure."
+	}
+	c.add(f)
 }
 
 func (c *scan) add(f model.Finding) {
