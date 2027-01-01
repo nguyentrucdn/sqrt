@@ -162,6 +162,12 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 			continue
 		}
 		f := finding(r)
+		// In a published library, a value called "request" is often not outside input but the
+		// library's own subject, as in a package that makes web requests.
+		if f.Class == "B7" && (s.Target.Kind == "npm" || s.Target.Kind == "pypi") && f.Severity == model.High {
+			f.Severity = model.Medium
+			f.Why += " In a library this can be its normal job."
+		}
 		if len(extra) > 0 && !ourRules()[f.ID] {
 			f.Producer = "opengrep, with a rule from an added pack"
 		}

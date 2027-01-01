@@ -406,3 +406,20 @@ func TestCopiesInPythonPackagesRunOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestsInPublishedLibraries(t *testing.T) {
+	h := hit("js-server-side-request-forgery", "a.js", 3, 1, false)
+	h["extra"].(object)["metadata"].(object)["class"] = "B7"
+	for kind, want := range map[string]model.Level{"npm": model.Medium, "pypi": model.Medium, "folder": model.High, "github": model.High} {
+		root := folder(t, "a.js")
+		out := &sink{}
+		f := &fake{t: t, runs: []any{output([]string{"a.js"}, h)}}
+		s := &model.Snapshot{Root: root, Target: model.Target{Kind: kind}}
+		if err := (Check{Engine: f}).Run(t.Context(), s, model.Vet, out); err != nil {
+			t.Fatal(err)
+		}
+		if len(out.findings) != 1 || out.findings[0].Severity != want {
+			t.Errorf("%s: %+v", kind, out.findings)
+		}
+	}
+}

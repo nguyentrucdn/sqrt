@@ -37,7 +37,8 @@ import (
 	"sqrt/packs"
 )
 
-const version = "0.1.0-dev"
+// version is set by the release build.
+var version = "0.1.0-dev"
 
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
