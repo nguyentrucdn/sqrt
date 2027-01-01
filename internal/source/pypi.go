@@ -86,41 +86,7 @@ func (p PyPI) Acquire(ctx context.Context, ref string, g *guard.Guard) (*model.S
 				return nil, err
 			}
 		}
-		if sdist != nil && wheel != nil {
-			return notes, dropCopies(filepath.Join(root, "sdist"), filepath.Join(root, "wheel"))
-		}
 		return notes, nil
-	})
-}
-
-// dropCopies deletes Python files from the source archive that the wheel holds too,
-// so that they are read once. Files that only matter to the build are kept.
-func dropCopies(sdist, wheel string) error {
-	type content struct {
-		name string
-		sum  [sha256.Size]byte
-	}
-	python := func(dir string, each func(p string, c content) error) error {
-		return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() || filepath.Ext(p) != ".py" || d.Name() == "setup.py" {
-				return err
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			return each(p, content{d.Name(), sha256.Sum256(b)})
-		})
-	}
-	have := map[content]bool{}
-	if err := python(wheel, func(_ string, c content) error { have[c] = true; return nil }); err != nil {
-		return err
-	}
-	return python(sdist, func(p string, c content) error {
-		if have[c] {
-			return os.Remove(p)
-		}
-		return nil
 	})
 }
 

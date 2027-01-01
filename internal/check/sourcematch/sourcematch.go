@@ -18,6 +18,7 @@ import (
 
 	"sqrt/internal/check/install"
 	"sqrt/internal/check/place"
+	"sqrt/internal/check/suspect"
 	"sqrt/internal/guard"
 	"sqrt/internal/model"
 	"sqrt/internal/source"
@@ -53,6 +54,7 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		if errors.Is(err, errNoMatch) && o.commit != "" && o.named != "" && o.named != o.repo {
 			// The signed record names a repository that only holds the release steps.
 			detail, err = c.compare(ctx, s, origin{repo: o.named, dir: o.dir}, out)
+			detail += "; its signed build record names another repository, github.com/" + o.repo
 		}
 	}
 	if ctx.Err() != nil {
@@ -84,7 +86,7 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out mod
 		return "", err
 	}
 	prefixes := src.prefixes(files, o.dir)
-	matched := 0
+	matched, real := 0, 0 // real leaves out files that any project could share
 	var changed []file
 	for i := range files {
 		f := &files[i]
@@ -93,6 +95,9 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out mod
 		}
 		if f.same {
 			matched++
+			if f.size > 0 && !shared.MatchString(path.Base(f.rel)) {
+				real++
+			}
 			continue
 		}
 		for _, p := range prefixes {
@@ -100,12 +105,12 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out mod
 				f.differs = true
 			}
 		}
-		if f.differs && codeFile.MatchString(f.rel) && !builtFile.MatchString(f.short) {
+		if f.differs && codeFile.MatchString(f.rel) && !rebuilt.MatchString(f.short) {
 			changed = append(changed, *f)
 		}
 	}
 	where := "github.com/" + o.repo + " at " + how
-	if matched == 0 {
+	if matched == 0 || real == 0 && s.Target.Kind != "npm" { // for npm, the package's name settles it
 		return "", fmt.Errorf("%w %s", errNoMatch, where)
 	}
 
@@ -120,9 +125,15 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out mod
 	for _, f := range files {
 		byPath[f.rel] = f
 	}
+	unsure := ""
 	if s.Target.Kind == "npm" {
-		if err := c.scripts(ctx, s.Root, o, ref, src, prefixes, byPath, out, report); err != nil {
+		if unsure, err = c.scripts(ctx, s, o, ref, src, prefixes, byPath, out, report); err != nil {
 			return "", err
+		}
+	}
+	for _, f := range files {
+		if path.Base(f.rel) == "setup.py" && strings.HasPrefix(f.rel, "sdist/") && strings.Count(f.rel, "/") == 2 && !f.same && !f.differs {
+			report(f, model.Medium, "Runs a file while installing that is not in its source", "not in "+where+"; some build tools create it")
 		}
 	}
 	for _, f := range files {
@@ -138,8 +149,30 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out mod
 		}
 	}
 	detail := fmt.Sprintf("%d of %d files match %s", matched, len(files), where)
-	if rest := len(files) - matched; rest > 0 {
-		detail += fmt.Sprintf("; %d could not be verified, which is normal for built files", rest)
+	var extra []string
+	built := 0
+	for _, f := range files {
+		if f.same || f.differs || special[f.rel] {
+			continue
+		}
+		if codeFile.MatchString(f.rel) && !builtFile.MatchString(f.short) {
+			extra = append(extra, f.rel)
+		} else {
+			built++
+		}
+	}
+	if built > 0 {
+		detail += fmt.Sprintf("; %d could not be verified, which is normal for built files", built)
+	}
+	if len(extra) > 0 {
+		shown := strings.Join(extra[:min(3, len(extra))], ", ")
+		if more := len(extra) - 3; more > 0 {
+			shown += fmt.Sprintf(" and %d more", more)
+		}
+		detail += "; code that the source does not have: " + shown
+	}
+	if unsure != "" {
+		return "", fmt.Errorf("%s. But %s", detail, unsure)
 	}
 	return detail, nil
 }
@@ -164,28 +197,32 @@ func startLevel(root string, f file, files map[string]file) model.Level {
 	return model.Medium
 }
 
-// scripts compares the install scripts, and the files they run.
-func (c Check) scripts(ctx context.Context, dir string, o origin, ref string, src tree, prefixes []string, files map[string]file, out model.Sink,
-	report func(f file, level model.Level, title, evidence string)) error {
+// scripts compares the install scripts, and the files they run. unsure says why the
+// source may belong to another package, or could not be read.
+func (c Check) scripts(ctx context.Context, s *model.Snapshot, o origin, ref string, src tree, prefixes []string, files map[string]file, out model.Sink,
+	report func(f file, level model.Level, title, evidence string)) (unsure string, err error) {
 	const rel = "package/package.json"
-	root, err := os.OpenRoot(dir)
+	root, err := os.OpenRoot(s.Root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer root.Close()
 	b, err := root.ReadFile(rel)
 	if err != nil {
-		return nil // the install check reports this
+		return "", nil // the install check reports this
 	}
 	ours, err := install.Scripts(b)
 	if err != nil {
-		return nil
+		return "", nil
 	}
 	var theirs map[string]string // nil if the source's package.json is not known
 	for _, p := range prefixes {
-		if theirs = c.sourceScripts(ctx, o.repo, ref, path.Join(p, "package.json"), src, b); theirs != nil {
+		if theirs = c.sourceScripts(ctx, o.repo, ref, path.Join(p, "package.json"), src, b, s.Target.Name); theirs != nil {
 			break
 		}
+	}
+	if theirs == nil {
+		unsure = "no package.json for " + s.Target.Name + " could be read there, so this may be another project's source"
 	}
 	for _, n := range install.Names {
 		if ours[n] == "" {
@@ -201,7 +238,7 @@ func (c Check) scripts(ctx context.Context, dir string, o origin, ref string, sr
 				Severity: level, Confidence: model.Confirmed, Producer: "sqrt", Why: "Adding an install script is the most common way to hide malware in a hijacked release.",
 				Fix: "Do not install it until you know why the script was added.", Location: model.Location{File: rel}})
 		}
-		for _, f := range install.Files(root, "package", n, ours) {
+		for _, f := range install.Files(ctx, root, "package", ours[n], ours) {
 			known, ok := files[f.Path]
 			if !ok || known.same || f.Path == rel {
 				continue
@@ -216,11 +253,23 @@ func (c Check) scripts(ctx context.Context, dir string, o origin, ref string, sr
 			report(known, level, title, "started by "+n)
 		}
 	}
-	return nil
+	// npm also runs the commands in binding.gyp.
+	if build := install.Build(root, "package"); build != "" {
+		for _, f := range append(install.Files(ctx, root, "package", build, nil), suspect.Script{Path: "package/binding.gyp"}) {
+			if known, ok := files[f.Path]; ok && !known.same {
+				title := "Runs a file while installing that is not in its source"
+				if known.differs {
+					title = "Runs a file while installing that differs from its source"
+				}
+				report(known, model.High, title, "part of its build")
+			}
+		}
+	}
+	return unsure, nil
 }
 
 // sourceScripts reads the scripts of the source's package.json, if it is the same package.
-func (c Check) sourceScripts(ctx context.Context, repo, ref, file string, src tree, ours []byte) map[string]string {
+func (c Check) sourceScripts(ctx context.Context, repo, ref, file string, src tree, ours []byte, name string) map[string]string {
 	id := src.paths[file]
 	if id == "" {
 		return nil
@@ -232,8 +281,8 @@ func (c Check) sourceScripts(ctx context.Context, repo, ref, file string, src tr
 			return nil
 		}
 	}
-	var a, z struct{ Name string }
-	if json.Unmarshal(ours, &a) != nil || json.Unmarshal(b, &z) != nil || a.Name != z.Name {
+	var theirs struct{ Name string }
+	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &theirs) != nil || theirs.Name != name {
 		return nil
 	}
 	scripts, err := install.Scripts(b)
@@ -244,6 +293,7 @@ func (c Check) sourceScripts(ctx context.Context, repo, ref, file string, src tr
 }
 
 type file struct {
+	size          int
 	rel, short    string // in the download, and as the source would name it
 	ids           []string
 	same, differs bool
@@ -252,7 +302,10 @@ type file struct {
 var (
 	codeFile  = regexp.MustCompile(`\.([mc]?[jt]s|[jt]sx|py|sh|rb|pl|ps1)$`)
 	builtFile = regexp.MustCompile(`(^|/)(dist|build|lib|out|esm|cjs|umd|es|bundles?|node_modules)/|\.min\.|\.d\.[mc]?ts$|(^|/)_?version(_info)?\.py$|(^|/)version\.[mc]?[jt]s$`)
-	generated = regexp.MustCompile(`^package/package\.json$|(^|/)(PKG-INFO|[^/]+\.egg-info/.*|[^/]+\.dist-info/.*)$`)
+	// rebuilt files are often in the source too, but made again for each release.
+	rebuilt   = regexp.MustCompile(`(^|/)(dist|build|out|umd|bundles?)/|\.min\.|\.d\.[mc]?ts$|(^|/)_?version(_info)?\.py$|(^|/)version\.[mc]?[jt]s$`)
+	shared    = regexp.MustCompile(`(?i)^(licen[cs]e|copying|notice|authors|code_of_conduct|security|contributing)|^\.(gitignore|npmignore|editorconfig|gitattributes|nvmrc|prettierrc)$`)
+	generated = regexp.MustCompile(`^package/package\.json$|^sdist/[^/]+/(PKG-INFO|(src/)?[^/]+\.egg-info/.*)$|^wheel[^/]*/[^/]+\.dist-info/.*$`)
 	wheelData = regexp.MustCompile(`^[^/]+\.data/[^/]+/`)
 )
 
@@ -277,7 +330,7 @@ func list(root, kind string) ([]file, error) {
 		if string(b) == install.SetuptoolsPth {
 			return nil // made by its build
 		}
-		f := file{rel: rel, ids: []string{source.BlobID(b)}}
+		f := file{rel: rel, size: len(b), ids: []string{source.BlobID(b)}}
 		if bytes.Contains(b, []byte("\r\n")) {
 			f.ids = append(f.ids, source.BlobID(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))))
 		}

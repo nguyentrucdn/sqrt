@@ -108,7 +108,12 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		fail(err)
 		return nil
 	}
-	ours, err := narrow(work, s.Root, v.files)
+	// A Python package holds most files twice, in its wheel and its source archive.
+	twice := s.Target.Kind == "pypi"
+	if twice { // report the installed copy, which is the wheel's
+		slices.SortStableFunc(v.files, func(a, b string) int { return -strings.Compare(a[:min(5, len(a))], b[:min(5, len(b))]) })
+	}
+	ours, err := narrow(work, s.Root, v.files, twice)
 	if err != nil {
 		return err
 	}

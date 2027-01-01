@@ -25,12 +25,17 @@ const part = "install behaviour"
 type Check struct{}
 
 type scan struct {
-	root *os.Root
-	kind string
-	mode model.Mode
-	out  model.Sink
-	ok   bool
-	seen map[string]bool // findings already reported
+	root   *os.Root
+	kind   string
+	mode   model.Mode
+	out    model.Sink
+	ok     bool
+	ctx    context.Context
+	limit  *suspect.Limit
+	seen   map[string]bool // findings already reported
+	judged map[string]bool // files already judged
+	spaces []string        // folder patterns of npm workspaces
+	loads  []string        // files that load code by a name we cannot work out
 }
 
 // Run reports install scripts, and signs of harm in them and in the files they run.
@@ -40,7 +45,12 @@ func (Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out mo
 		return err
 	}
 	defer root.Close()
-	c := &scan{root: root, kind: s.Target.Kind, mode: mode, out: out, ok: true, seen: map[string]bool{}}
+	c := &scan{root: root, kind: s.Target.Kind, mode: mode, out: out, ok: true, ctx: ctx, limit: suspect.NewLimit(),
+		seen: map[string]bool{}, judged: map[string]bool{}}
+	c.spaces = c.workspaces()
+	if es, err := fs.ReadDir(root.FS(), "."); err == nil && c.kind == "npm" && len(es) > 1 {
+		c.problem(true, "the download has more than one top folder, which npm merges when it installs")
+	}
 	err = filepath.WalkDir(s.Root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -59,22 +69,28 @@ func (Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out mo
 			}
 			return nil
 		}
-		switch name := path.Base(rel); {
+		name, example := path.Base(rel), c.example(rel)
+		switch low := strings.ToLower(name); {
 		case name == "package.json" && c.installs(rel):
 			c.npm(rel)
-		case name == "setup.py" && !place.IsExample(rel) && !inModules(rel):
-			c.python(rel)
-		case name == "pyproject.toml" && !place.IsExample(rel) && !inModules(rel):
+		case (name == ".npmrc" || name == ".yarnrc.yml" || name == ".pnpmfile.cjs" || name == ".pnpmfile.mjs") && !example && !inModules(rel) && c.kind != "npm":
+			c.manager(rel)
+		case (name == "setup.py" || name == "hatch_build.py" || name == "pdm_build.py") && !example && !inModules(rel):
+			c.python(rel, "run by pip")
+		case name == "pyproject.toml" && !example && !inModules(rel):
 			c.backend(rel)
-		case strings.HasSuffix(strings.ToLower(name), ".pth") && !place.IsExample(rel):
+		case strings.HasSuffix(low, ".pth") && !example:
 			c.pth(rel)
-		case (name == "sitecustomize.py" || name == "usercustomize.py") && atTop(rel):
+		case customize.MatchString(strings.ToLower(rel)) && atTop(rel):
 			c.customize(rel)
 		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if len(c.loads) > 0 {
+		c.problem(false, "these files start or load something by a name that could not be worked out: "+strings.Join(c.loads[:min(3, len(c.loads))], ", "))
 	}
 	if c.ok {
 		out.AddCoverage(model.Coverage{Part: part, Status: model.Completed, Required: true})
@@ -102,13 +118,62 @@ func (c *scan) installs(rel string) bool {
 	case c.kind == "npm":
 		return strings.Count(rel, "/") <= 1
 	}
-	return !place.IsExample(rel)
+	return !c.example(rel)
+}
+
+// example reports whether a file is only a sample. The top folder of a download, and
+// folders that the project installs as workspaces, never are.
+func (c *scan) example(rel string) bool {
+	short := rel
+	if c.kind == "pypi" && strings.HasPrefix(rel, "sdist/") {
+		parts := strings.SplitN(rel, "/", 3)
+		short = parts[len(parts)-1]
+	} else if c.kind == "pypi" || c.kind == "npm" {
+		_, short, _ = strings.Cut(rel, "/")
+	}
+	if !place.IsExample(short) {
+		return false
+	}
+	for _, p := range c.spaces {
+		if strings.HasPrefix(rel, p) {
+			return false
+		}
+	}
+	return true
+}
+
+var yamlItem = regexp.MustCompile(`(?m)^\s*-\s*["']?([^"'\n!]+)`)
+
+// workspaces returns the fixed first part of each workspace pattern in the top folder.
+func (c *scan) workspaces() (out []string) {
+	var meta struct{ Workspaces json.RawMessage }
+	var list []string
+	if b, err := c.root.ReadFile("package.json"); err == nil && json.Unmarshal(bytes.TrimPrefix(b, []byte("\ufeff")), &meta) == nil && json.Unmarshal(meta.Workspaces, &list) != nil {
+		var nested struct{ Packages []string }
+		json.Unmarshal(meta.Workspaces, &nested)
+		list = nested.Packages
+	}
+	if b, err := c.root.ReadFile("pnpm-workspace.yaml"); err == nil {
+		for _, m := range yamlItem.FindAllStringSubmatch(string(b), -1) {
+			list = append(list, m[1])
+		}
+	}
+	for _, p := range list {
+		before, _, star := strings.Cut(strings.TrimPrefix(p, "./"), "*")
+		if !star {
+			before = strings.TrimSuffix(before, "/") + "/"
+		}
+		out = append(out, before)
+	}
+	return out
 }
 
 // atTop reports whether a file lands directly in Python's package folder.
 func atTop(rel string) bool { return topFolder.MatchString(path.Dir(rel)) }
 
-var topFolder = regexp.MustCompile(`^\.$|(^|/)(wheel[^/]*|site-packages|[^/]+\.data/(purelib|platlib))$`)
+var topFolder = regexp.MustCompile(`^\.$|(^|/)(wheel[^/]*|site-packages|[^/]+\.data/(purelib|platlib))(/(site|user)customize)?$`)
+
+var customize = regexp.MustCompile(`(^|/)(site|user)customize(/__init__\.py|\.py|[^/]*\.(so|pyd))$`)
 
 func (c *scan) read(rel string) (string, bool) {
 	st, err := c.root.Stat(rel)
@@ -134,24 +199,64 @@ func (c *scan) npm(rel string) {
 	names := slices.Clone(Names)
 	if c.kind != "npm" && c.kind != "pypi" && !inModules(rel) {
 		names = append(names, "preprepare", "prepare", "postprepare") // npm runs these in a repository
+		names = append(names, "prepublish", "predependencies", "dependencies", "postdependencies", "pnpm:devPreinstall")
 	}
 	dir := path.Dir(rel)
 	for _, n := range names {
 		if scripts[n] != "" {
-			c.script(rel, lineOf(text, n), dir, n, expand(scripts[n], scripts, 0))
+			c.script(rel, lineOf(text, n), dir, n, scripts[n], scripts)
 		}
 	}
 	gyp := path.Join(dir, "binding.gyp")
-	if st, err := c.root.Stat(gyp); err == nil && st.Mode().IsRegular() && scripts["install"] == "" && scripts["preinstall"] == "" {
+	if st, err := c.root.Stat(gyp); err == nil && st.Mode().IsRegular() {
 		if text, ok := c.read(gyp); ok {
-			var commands []string
-			for _, m := range gypCommand.FindAllStringSubmatch(text, -1) {
-				commands = append(commands, m[1])
-			}
-			c.script(gyp, 0, dir, "build", strings.ReplaceAll(strings.Join(append(commands, "node-gyp rebuild"), " ; "), `\"`, `"`))
+			c.script(gyp, 0, dir, "build", gypCommands(text), nil)
 		}
 	}
 }
+
+// gypCommands lists the commands that node-gyp runs for a binding.gyp file.
+func gypCommands(text string) string {
+	out := []string{}
+	for _, m := range gypCommand.FindAllStringSubmatch(text, -1) {
+		out = append(out, strings.ReplaceAll(strings.ReplaceAll(m[1], `\"`, `"`), `\'`, `'`))
+	}
+	for _, m := range gypAction.FindAllStringSubmatch(text, -1) {
+		var words []string
+		for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
+			words = append(words, "'"+q[1]+q[2]+"'")
+		}
+		out = append(out, strings.Join(words, " "))
+	}
+	return strings.Join(append(out, "node-gyp rebuild"), "\n")
+}
+
+// manager reads settings that change how a package manager runs in this folder.
+func (c *scan) manager(rel string) {
+	text, ok := c.read(rel)
+	if !ok {
+		return
+	}
+	if strings.HasPrefix(path.Base(rel), ".pnpmfile") {
+		c.script(rel, 1, path.Dir(rel), "pnpm", "node ./"+path.Base(rel), nil)
+		return
+	}
+	for _, m := range managerSetting.FindAllStringSubmatchIndex(text, -1) {
+		name, value := text[m[2]:m[3]], strings.Trim(strings.TrimSpace(text[m[4]:m[5]]), `"'`)
+		line := 1 + strings.Count(text[:m[2]], "\n")
+		command := "node " + value
+		if name == "script-shell" {
+			command = "sh " + value
+		}
+		c.script(rel, line, path.Dir(rel), name, command, nil)
+		if name != "yarnPath" {
+			c.add(model.Finding{ID: "install-settings", Class: "E2", Title: "Changes how your package manager runs every script", Severity: model.Medium, Confidence: model.Confirmed,
+				Evidence: name + " is set", Why: "This can run other code during any install in this folder.", Fix: "Check the file it points to.", Location: model.Location{File: rel, Line: line}})
+		}
+	}
+}
+
+var managerSetting = regexp.MustCompile(`(?m)^\s*(node-options|script-shell|yarnPath)\s*[=:]\s*(.+)$`)
 
 // Names are the scripts npm runs when it installs a published package.
 var Names = []string{"preinstall", "install", "postinstall"}
@@ -174,30 +279,24 @@ func Scripts(body []byte) (map[string]string, error) {
 	return out, nil
 }
 
-// Files returns the files that a script runs, relative to root.
-func Files(root *os.Root, dir, name string, scripts map[string]string) []suspect.Script {
-	files, _ := suspect.Reach(root, dir, expand(scripts[name], scripts, 0))
-	return files
+// Files returns the files that an install script runs, relative to root.
+func Files(ctx context.Context, root *os.Root, dir, command string, scripts map[string]string) []suspect.Script {
+	return suspect.Follow(ctx, root, dir, command, scripts, suspect.NewLimit()).Files
+}
+
+// Build returns the commands that installing runs because of a binding.gyp file, or "".
+func Build(root *os.Root, dir string) string {
+	b, err := root.ReadFile(path.Join(dir, "binding.gyp"))
+	if err != nil {
+		return ""
+	}
+	return gypCommands(string(b))
 }
 
 var (
-	gypCommand = regexp.MustCompile(`<!@?\((.*?)\)["'\s,\]]`)
-	runScript  = regexp.MustCompile(`\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?(?:-\S+\s+)*([A-Za-z0-9:_.-]+)`)
+	gypCommand = regexp.MustCompile(`<!@?\((.*?)\)(?:["'\s,\]]|$)`)
+	gypAction  = regexp.MustCompile(`(?s)["']action["']\s*:\s*\[([^\]]*)\]`)
 )
-
-// expand adds the commands behind "npm run name" to a command.
-func expand(command string, scripts map[string]string, depth int) string {
-	if depth > 5 {
-		return command
-	}
-	out := command
-	for _, m := range runScript.FindAllStringSubmatch(command, -1) {
-		if s := scripts[m[1]]; s != "" {
-			out += " ; " + expand(s, scripts, depth+1)
-		}
-	}
-	return out
-}
 
 func lineOf(text, key string) int {
 	if i := strings.Index(text, `"`+key+`"`); i >= 0 {
@@ -206,22 +305,31 @@ func lineOf(text, key string) int {
 	return 0
 }
 
-func (c *scan) script(rel string, line int, dir, name, command string) {
+func (c *scan) script(rel string, line int, dir, name, command string, scripts map[string]string) {
+	got := suspect.Follow(c.ctx, c.root, dir, command, scripts, c.limit)
 	if c.mode == model.Vet {
 		c.add(model.Finding{ID: "install-script", Class: "E2", Title: "Runs a program when it is installed", Severity: model.Low, Confidence: model.Confirmed,
 			Evidence: name + " runs: " + suspect.Short(command), Why: "Install scripts run with your access before you use the package. Many good packages have them.",
 			Fix: "Read the script first, or install with scripts turned off (npm install --ignore-scripts).", Location: model.Location{File: rel, Line: line}})
 	}
-	for _, s := range suspect.In(command) {
+	for _, s := range suspect.In(got.Commands) {
 		c.sign(s, rel, line, name+" runs: "+suspect.Short(command))
 	}
-	files, missing := suspect.Reach(c.root, dir, command)
-	for _, f := range files {
-		c.judge(f.Path, f.Body, "started by "+name+" in "+rel)
+	// In a repository, a build often creates the file later.
+	c.followed(got, "started by "+name+" in "+rel, (c.kind == "npm" || inModules(rel)) && c.mode == model.Vet)
+}
+
+func (c *scan) followed(got suspect.Followed, how string, required bool) {
+	for _, f := range got.Files {
+		c.judge(f.Path, f.Body, how, f.Direct)
 	}
-	for _, m := range missing {
-		// In a repository, a build often creates the file later.
-		c.problem(c.kind == "npm" && c.mode == model.Vet, "an install script runs a file that is missing: "+m)
+	for _, m := range got.Missing {
+		c.problem(required, "an install script runs something that could not be read: "+m)
+	}
+	for _, u := range got.Unclear {
+		if !slices.Contains(c.loads, u) {
+			c.loads = append(c.loads, u)
+		}
 	}
 }
 
@@ -231,13 +339,17 @@ var (
 )
 
 // judge looks for signs of harm in a file that runs during installation.
-func (c *scan) judge(rel, body, how string) {
+func (c *scan) judge(rel, body, how string, direct bool) {
+	if c.judged[rel] || c.ctx.Err() != nil {
+		return
+	}
+	c.judged[rel] = true
 	signs := suspect.In(body)
 	for _, s := range signs {
 		c.sign(s, rel, s.Line, fmt.Sprintf("line %d, %s", s.Line, how))
 	}
 	loc := model.Location{File: rel}
-	if n := network.FindStringIndex(body); n != nil && starts.MatchString(body) && c.mode == model.Vet {
+	if n := network.FindStringIndex(body); direct && n != nil && starts.MatchString(body) && c.mode == model.Vet {
 		loc.Line = 1 + strings.Count(body[:n[0]], "\n")
 		c.add(model.Finding{ID: "install-downloads", Class: "E2", Title: "Uses the network and runs programs while installing", Severity: model.Medium, Confidence: model.Likely,
 			Evidence: fmt.Sprintf("line %d, %s", loc.Line, how), Why: "Good packages do this to fetch ready-made programs. Harmful ones do it to fetch malware.",
@@ -268,15 +380,17 @@ func (c *scan) add(f model.Finding) {
 	}
 }
 
-func (c *scan) python(rel string) {
-	if body, ok := c.read(rel); ok {
-		c.judge(rel, body, "run by pip")
-	}
+// python judges a file that pip runs, and the local files it imports.
+func (c *scan) python(rel, how string) {
+	c.followed(suspect.FollowFile(c.ctx, c.root, rel, c.limit), how, c.mode == model.Vet)
 }
 
 var (
-	backendPath = regexp.MustCompile(`(?m)^\s*backend-path\s*=\s*\[([^\]]*)\]`)
-	quoted      = regexp.MustCompile(`["']([^"']+)["']`)
+	backendPath = regexp.MustCompile(`["']?backend-path["']?\s*=\s*\[([^\]]*)\]`)
+	backendName = regexp.MustCompile(`["']?build-backend["']?\s*=\s*["']([\w.]+)`)
+	requires    = regexp.MustCompile(`(?s)["']?\brequires["']?\s*=\s*\[(.*?)\]`)
+	quoted      = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+	pythonFile  = regexp.MustCompile(`["']([^"'\n]+\.py)["']`)
 )
 
 // backend reads build code that a package brings itself.
@@ -285,17 +399,32 @@ func (c *scan) backend(rel string) {
 	if !ok {
 		return
 	}
-	m := backendPath.FindStringSubmatch(text)
-	if m == nil {
-		return
+	dir := path.Dir(rel)
+	try := func(p string) {
+		if st, err := c.root.Stat(p); err == nil && st.Mode().IsRegular() {
+			c.python(p, "run by pip, as named in "+rel)
+		}
 	}
-	for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
-		files, _ := fs.Glob(c.root.FS(), path.Join(path.Dir(rel), q[1], "*.py"))
-		for _, f := range files {
-			if path.Base(f) != "setup.py" {
-				c.python(f)
+	for _, m := range pythonFile.FindAllStringSubmatch(text, -1) { // build hooks
+		try(path.Join(dir, m[1]))
+	}
+	if name := backendName.FindStringSubmatch(text); name != nil {
+		folders := []string{"."}
+		if m := backendPath.FindStringSubmatch(text); m != nil {
+			for _, q := range quoted.FindAllStringSubmatch(m[1], -1) {
+				folders = append(folders, q[1]+q[2])
 			}
 		}
+		for _, f := range folders {
+			module := path.Join(dir, f, strings.ReplaceAll(name[1], ".", "/"))
+			try(module + ".py")
+			try(module + "/__init__.py")
+		}
+	}
+	if m := requires.FindStringSubmatchIndex(text); m != nil && strings.Contains(text[m[2]:m[3]], "://") {
+		c.add(model.Finding{ID: "install-build-link", Class: "E2", Title: "Downloads its build tools from a link", Severity: model.High, Confidence: model.Confirmed,
+			Evidence: "build-system requires", Why: "pip downloads and runs whatever is at that address. It is not checked like a published package.",
+			Fix: "Do not install it until you have checked the link.", Location: model.Location{File: rel, Line: 1 + strings.Count(text[:m[0]], "\n")}})
 	}
 }
 
@@ -308,24 +437,42 @@ func HarmfulStart(l string) bool { return harmfulStart.MatchString(l) || len(sus
 // exact text is trusted. The code it loads is part of the package, and is checked.
 const SetuptoolsPth = "import os; var = 'SETUPTOOLS_USE_DISTUTILS'; enabled = os.environ.get(var, 'local') == 'local'; enabled and __import__('_distutils_hack').add_shim(); \n"
 
+// Python splits a start-up file at each of these.
+var pythonLines = regexp.MustCompile("\r\n|[\n\r\v\f\x1c\x1d\x1e\u0085\u2028\u2029]")
+
 // pth reads a file whose import lines run whenever Python starts.
 func (c *scan) pth(rel string) {
+	// Machine learning models use the same ending. Python skips files that are not text.
+	if f, err := c.root.Open(rel); err == nil {
+		head := make([]byte, 512)
+		n, _ := f.Read(head)
+		f.Close()
+		if bytes.IndexByte(head[:n], 0) >= 0 || bytes.HasPrefix(head[:n], []byte("PK\x03\x04")) {
+			return
+		}
+	}
 	text, ok := c.read(rel)
 	if !ok || text == SetuptoolsPth {
 		return
 	}
-	for i, l := range strings.Split(text, "\n") {
-		if strings.HasPrefix(l, "import ") || strings.HasPrefix(l, "import\t") {
-			c.startup(rel, i+1, HarmfulStart(l))
-			return
+	line, harmful := 0, false
+	for i, l := range pythonLines.Split(text, -1) {
+		if !strings.HasPrefix(l, "import ") && !strings.HasPrefix(l, "import\t") {
+			continue
 		}
+		if bad := HarmfulStart(l); line == 0 || bad && !harmful {
+			line, harmful = i+1, bad
+		}
+	}
+	if line > 0 {
+		c.startup(rel, line, harmful)
 	}
 }
 
 func (c *scan) customize(rel string) {
-	c.startup(rel, 1, true)
-	if body, ok := c.read(rel); ok {
-		c.judge(rel, body, "run whenever Python starts")
+	c.startup(rel, 1, c.mode == model.Vet)
+	if strings.HasSuffix(rel, ".py") {
+		c.python(rel, "run whenever Python starts")
 	}
 }
 

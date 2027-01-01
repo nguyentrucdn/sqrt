@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -331,7 +332,7 @@ func TestRulesAreNarrowed(t *testing.T) {
 	if err := (Check{Engine: e}).Run(context.Background(), &model.Snapshot{Root: root}, model.Vet, &sink{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := seen["js-code-injection"]; !slices.Equal(got, []string{"**/app/?id?.js", "**/escaped.js"}) {
+	if got := seen["js-code-injection"]; !slices.Equal(got, []string{"**/app/*id*.js", "**/escaped.js"}) {
 		t.Errorf("js-code-injection runs on %q", got)
 	}
 	if got := seen["py-code-injection"]; !slices.Equal(got, []string{"**/b.py"}) {
@@ -352,4 +353,56 @@ type runner func(args []string)
 func (f runner) Run(_ context.Context, _ engine.Pin, _ string, args ...string) (engine.Output, error) {
 	f(args)
 	return engine.Output{Stdout: []byte(`{"paths":{"scanned":["plain.js","app/[id].js","b.py","escaped.js"]}}`)}, nil
+}
+
+// The engine understands these forms, so the text search may not drop them.
+func TestSplitWordsReachEveryRule(t *testing.T) {
+	for file, body := range map[string]string{
+		"a.js": `process/*x*/.env`, "b.js": `"/.s" + "sh/x"`, "c.py": `open("/home/u/.s" "sh/id_" "rsa")`, "d.js": "`/.cla` + 'ude/settings.json'",
+	} {
+		root := t.TempDir()
+		os.WriteFile(filepath.Join(root, file), []byte(body), 0o600)
+		dir, err := narrow(t.TempDir(), root, []string{file}, false)
+		ms, _ := filepath.Glob(filepath.Join(dir, "*.yml"))
+		if err != nil || len(ms) < 10 {
+			t.Errorf("%s: only %d rule files, %v", file, len(ms), err)
+		}
+	}
+}
+
+func TestManyFilesAreNotListed(t *testing.T) {
+	root := t.TempDir()
+	var files []string
+	for i := range maxPatterns + 1 {
+		f := fmt.Sprintf("f%d.js", i)
+		os.WriteFile(filepath.Join(root, f), []byte("eval(req.query.x)"), 0o600)
+		files = append(files, f)
+	}
+	dir, err := narrow(t.TempDir(), root, files, false)
+	ms, _ := filepath.Glob(filepath.Join(dir, "*.yml"))
+	if err != nil || len(ms) < 2 {
+		t.Fatal(len(ms), err)
+	}
+	for _, m := range ms {
+		if b, _ := os.ReadFile(m); strings.Contains(string(b), "f7.js") {
+			t.Errorf("%s lists every file", m)
+		}
+	}
+}
+
+func TestCopiesInPythonPackagesRunOnce(t *testing.T) {
+	root := folder(t, "sdist/x-1/x/a.py", "wheel/x/a.py")
+	for _, f := range []string{"sdist/x-1/x/a.py", "wheel/x/a.py"} {
+		os.WriteFile(filepath.Join(root, f), []byte("request.args; eval(x)"), 0o600)
+	}
+	dir, err := narrow(t.TempDir(), root, []string{"wheel/x/a.py", "sdist/x-1/x/a.py"}, true)
+	ms, _ := filepath.Glob(filepath.Join(dir, "[0-9]*.yml"))
+	if err != nil || len(ms) == 0 {
+		t.Fatal(len(ms), err)
+	}
+	for _, m := range ms {
+		if b, _ := os.ReadFile(m); strings.Contains(string(b), "sdist") || !strings.Contains(string(b), "wheel") {
+			t.Errorf("%s", b)
+		}
+	}
 }

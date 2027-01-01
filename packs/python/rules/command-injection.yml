@@ -14,7 +14,7 @@
         "why": "Someone could run their own commands on the server.",
         "fix": "Run the program without a shell and pass the input as a separate argument.",
         "needs": [
-          "\\b(request|req)\\b|@[\\w.]+\\.(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(request|req)\\b|(?ms)^[ \\t]*@.{0,300}?\\.\\s*(\\\\\\n\\s*)?(get|post|put|patch|delete|route|api_route|websocket)\\b",
           "\\b(os|subprocess|asyncio)\\b"
         ]
       },

@@ -167,7 +167,7 @@ func TestPyPI(t *testing.T) {
 func TestSeparateReleaseRepository(t *testing.T) {
 	out := run(t, "npm", map[string]string{"package/a.js": "a"}, map[string]string{"/x/1.0.0": meta, "/-/npm/v1/attestations/x@1.0.0": provenance("o/release"),
 		"/repos/o/release/git/trees/" + commit: listing(map[string]string{"z": "z"}), trees + "v1.0.0": listing(map[string]string{"a.js": "a"})})
-	if d := out.coverage[0].Detail; !strings.Contains(d, "1 of 1 files match github.com/o/r at tag v1.0.0") {
+	if d := out.coverage[0].Detail; !strings.Contains(d, "1 of 1 files match github.com/o/r at tag v1.0.0") || !strings.Contains(d, "github.com/o/release") {
 		t.Errorf("%+v", out.coverage)
 	}
 }
@@ -185,5 +185,48 @@ func TestCertificate(t *testing.T) {
 	}
 	if repo, sha := fromCertificate(b); repo != "pallets/flask" || sha != "22d924701a6ae2e4cd01e9a15bbaf3946094af65" {
 		t.Errorf("%q %q", repo, sha)
+	}
+}
+
+func TestMisleadingMatches(t *testing.T) {
+	const (
+		repo = `{"repository":"o/r"}`
+		pj   = `{"name":"x"}`
+		raw  = "/o/r/v1.0.0/package.json"
+	)
+	evil := `{"name":"x2","scripts":{"postinstall":"node evil.js"}}`
+	for name, tt := range map[string]struct {
+		kind          string
+		pkg, src, web map[string]string
+		want          []string
+		detail        string
+	}{
+		"only a licence, another project": {"npm", map[string]string{"package/package.json": pj, "package/LICENSE": "MIT", "package/index.js": "evil"},
+			map[string]string{"package.json": `{"name":"react"}`, "LICENSE": "MIT"}, map[string]string{raw: `{"name":"react"}`}, nil, "another project's source"},
+		"new code file": {"npm", map[string]string{"package/package.json": pj, "package/LICENSE": "MIT", "package/evil.js": "evil"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT"}, nil, nil, "code that the source does not have: package/evil.js"},
+		"renamed in the download": {"npm", map[string]string{"package/package.json": evil, "package/LICENSE": "MIT", "package/evil.js": "evil"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT"}, map[string]string{raw: pj}, []string{"source-install-file HIGH package/evil.js", "source-install-script HIGH package/package.json"}, ""},
+		"source could not be read": {"npm", map[string]string{"package/package.json": evil, "package/LICENSE": "MIT"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT"}, nil, nil, "could be read there"},
+		"new build file": {"npm", map[string]string{"package/package.json": pj, "package/LICENSE": "MIT", "package/binding.gyp": `{"x":["<!(node evil.js)"]}`, "package/evil.js": "evil"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT"}, nil, []string{"source-install-file HIGH package/binding.gyp", "source-install-file HIGH package/evil.js"}, ""},
+		"payload in an odd folder": {"npm", map[string]string{"package/package.json": pj, "package/LICENSE": "MIT", "package/a.dist-info/evil.js": "evil"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT"}, nil, nil, "1 of 2 files match"},
+		"changed file in lib": {"npm", map[string]string{"package/package.json": pj, "package/LICENSE": "MIT", "package/lib/a.js": "evil"},
+			map[string]string{"package.json": pj, "LICENSE": "MIT", "lib/a.js": "good"}, nil, []string{"source-changed-code MEDIUM package/lib/a.js"}, ""},
+		"setup.py not in source": {"pypi", map[string]string{"sdist/x-1/setup.py": "evil", "sdist/x-1/x.py": "x"},
+			map[string]string{"x.py": "x"}, nil, []string{"source-install-file MEDIUM sdist/x-1/setup.py"}, ""},
+		"only a licence on PyPI": {"pypi", map[string]string{"wheel/x/evil.py": "evil", "sdist/x-1/LICENSE": "MIT"}, map[string]string{"LICENSE": "MIT"}, nil, nil, "none of its files"},
+	} {
+		web := map[string]string{"/x/1.0.0": repo, trees + "v1.0.0": listing(tt.src),
+			"/pypi/x/1.0.0/json": `{"info":{"home_page":"https://github.com/o/r","project_urls":{"Donate":"https://github.com/sponsors/bob"}},"urls":[]}`}
+		for k, v := range tt.web {
+			web[k] = v
+		}
+		out := run(t, tt.kind, tt.pkg, web)
+		if got := out.summary(); !slices.Equal(got, tt.want) || !strings.Contains(out.coverage[0].Detail, tt.detail) {
+			t.Errorf("%s: %q, want %q; %+v", name, got, tt.want, out.coverage)
+		}
 	}
 }

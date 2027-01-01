@@ -45,7 +45,7 @@ func repoFrom(s string) string {
 		return ""
 	}
 	name := strings.TrimSuffix(m[2], ".git")
-	if name == "" || name == "." || name == ".." {
+	if name == "" || name == "." || name == ".." || regexp.MustCompile(`(?i)^(sponsors|orgs|apps|marketplace|features|settings|users)$`).MatchString(m[1]) {
 		return ""
 	}
 	return m[1] + "/" + name

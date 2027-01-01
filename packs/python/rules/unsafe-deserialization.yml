@@ -14,7 +14,7 @@
         "why": "Some data formats can run code while they are being read.",
         "fix": "Use a plain data format such as JSON, or a safe loader.",
         "needs": [
-          "\\b(request|req)\\b|@[\\w.]+\\.(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(request|req)\\b|(?ms)^[ \\t]*@.{0,300}?\\.\\s*(\\\\\\n\\s*)?(get|post|put|patch|delete|route|api_route|websocket)\\b",
           "\\b(c?[pP]ickle|dill|marshal|jsonpickle|yaml)\\b"
         ]
       },

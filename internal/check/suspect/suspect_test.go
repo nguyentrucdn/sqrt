@@ -3,6 +3,7 @@ package suspect
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func ids(signs []Sign) string {
@@ -69,5 +70,44 @@ func TestInvisible(t *testing.T) {
 	}
 	if Invisible("a\nb\n\u202e") != 3 {
 		t.Error("wrong line")
+	}
+}
+
+func TestShortHidesSecrets(t *testing.T) {
+	for _, s := range []string{"x --token hunter2Pass9", "x --api-key=hunter2Pass9", "PASSWORD=hunter2Pass9 x", "https_proxy bob:hunter2Pass9@proxy.invalid:8080",
+		"--aws hunter2Pass9JalrXUtnFEMI/K7MDENG/bPxRfi", "--k hunterPassabcdefghijklmnopqrstuvwxyz"} {
+		if got := Short(s); strings.Contains(got, "hunter") {
+			t.Errorf("%q = %q", s, got)
+		}
+	}
+	if s := "node scripts/install/download-binary.js --force"; Short(s) != s {
+		t.Errorf("%q = %q", s, Short(s))
+	}
+}
+
+func TestKeyNamesAlone(t *testing.T) {
+	if s := In("BLOCKED = ['id_rsa', '.aws/credentials']"); len(s) != 1 || !s[0].Weak {
+		t.Errorf("%+v", s)
+	}
+	if s := In("open('/.ssh/id_rsa')"); len(s) != 1 || s[0].Weak {
+		t.Errorf("%+v", s)
+	}
+}
+
+// A hostile file must not stall the scan, so time may only grow in step with size.
+func TestSpeed(t *testing.T) {
+	spent := func(unit string, size int) time.Duration {
+		text, best := strings.Repeat(unit, size/len(unit)), time.Hour
+		for range 3 {
+			start := time.Now()
+			In(text)
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	for _, unit := range []string{"eval(", "curl ", "_0x12 ", "exec(x ", ".ssh ", "a | b "} {
+		if small, large := spent(unit, 16<<10), spent(unit, 128<<10); large > 24*small { // 8 times the size
+			t.Errorf("%q: %v, then %v", unit, small, large)
+		}
 	}
 }

@@ -11,12 +11,19 @@ import (
 type Sign struct {
 	ID, Class, Title, Why string
 	Line                  int
+	Weak                  bool // names a key file, but nothing on that line reads or sends it
 }
 
 type kind struct {
 	Sign
 	patterns []*regexp.Regexp
+	near     []pair
 }
+
+// pair matches when second appears shortly after first, on the same statement.
+type pair struct{ first, second *regexp.Regexp }
+
+const nearby = 200
 
 func all(patterns ...string) (out []*regexp.Regexp) {
 	for _, p := range patterns {
@@ -34,15 +41,14 @@ var kinds = []kind{
 		`\b(curl|wget)\b[^\n]*(&&|;)\s*chmod\s+(\+x|[0-7]*[1357][0-7]*)\b`,
 		`(?i)\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b[^\n]*(\|\s*(iex|Invoke-Expression)\b)`,
 		`(?i)\b(iex|Invoke-Expression)\b[^\n]*\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString)\b`,
-	)},
+	), nil},
 	{Sign{ID: "hidden-code", Class: "E2", Title: "runs disguised code", Why: "Code is usually disguised to stop people and scanners from reading it."}, all(
 		`\bbase64\s+(-d|-D|--decode)\b[^\n|]*\|\s*`+shell,
 		`(?i)\b(powershell|pwsh)\b[^\n]*\s-e(nc|ncodedcommand)?\s`,
-		`(^|[^.\w])eval\(\s*[^;\n]{0,200}(\batob\(|["']base64["']|["']hex["'])`,
-		`\bFunction\([^;\n]{0,200}(\batob\(|["']base64["']|["']hex["'])`,
-		`(^|[^.\w])(exec|eval)\(\s*[^;\n]{0,200}\b(b64decode|b85decode|decompress|fromhex|marshal\.loads)\b`,
-		`(?s)(\b_0x[0-9a-f]{4,}\b.*?){10}`,
-	)},
+	), []pair{
+		{regexp.MustCompile(`(^|[^.\w])eval\(|\bFunction\(`), regexp.MustCompile(`\batob\(|["']base64["']|["']hex["']`)},
+		{regexp.MustCompile(`(^|[^.\w])(exec|eval)\(`), regexp.MustCompile(`\b(b64decode|b85decode|decompress|fromhex|marshal\.loads)\b`)},
+	}},
 	{Sign{ID: "reads-keys", Class: "L1", Title: "reads keys, wallets or saved passwords", Why: "Someone could use these to take over your accounts."}, all(
 		`\.ssh/(id_|identity)|\bid_(rsa|ed25519|ecdsa|dsa)\b`,
 		`\.aws(/|["']\s*,\s*["'])credentials\b`,
@@ -50,29 +56,75 @@ var kinds = []kind{
 		`\bwallet\.dat\b|exodus\.wallet|Local Extension Settings|\bLogin Data\b|\bkey[34]\.db\b`,
 		`JSON\.stringify\(\s*process\.env\s*[,)]`,
 		`\bdict\(\s*os\.environ\s*\)|json\.dumps\(\s*(dict\()?os\.environ`,
-	)},
+	), nil},
 }
+
+var (
+	mangled = regexp.MustCompile(`\b_0x[0-9a-f]{4,}\b`)
+	verb    = regexp.MustCompile(`(?i)\b(read|open|cat|cp|scp|tar|zip|curl|wget|load|copy|upload|post|fetch|send|stringify|dumps|dict|type|get-content)`)
+)
 
 // In returns at most one sign of each kind, with the line where it first appears.
 func In(text string) []Sign {
 	var out []Sign
 	for _, k := range kinds {
 		first := -1
+		found := func(at int) {
+			if first < 0 || at < first {
+				first = at
+			}
+		}
 		for _, p := range k.patterns {
-			if m := p.FindStringIndex(text); m != nil && (first < 0 || m[0] < first) {
-				first = m[0]
+			if m := p.FindStringIndex(text); m != nil {
+				found(m[0])
 			}
 		}
-		if first >= 0 {
-			s := k.Sign
-			s.Line = 1 + strings.Count(text[:first], "\n")
-			if text[first] == '\n' {
-				s.Line++ // the pattern began at the end of the line before
+		for _, p := range k.near {
+			if at := p.find(text); at >= 0 {
+				found(at)
 			}
-			out = append(out, s)
 		}
+		if k.ID == "hidden-code" {
+			if m := mangled.FindAllStringIndex(text, 10); len(m) == 10 {
+				found(m[0][0])
+			}
+		}
+		if first < 0 {
+			continue
+		}
+		s := k.Sign
+		if text[first] == '\n' {
+			first++ // the pattern began at the end of the line before
+		}
+		s.Line = 1 + strings.Count(text[:first], "\n")
+		if k.ID == "reads-keys" {
+			line, _, _ := strings.Cut(text[strings.LastIndexByte(text[:first], '\n')+1:], "\n")
+			s.Weak = !verb.MatchString(line)
+		}
+		out = append(out, s)
 	}
 	return out
+}
+
+// find reads the text once for each half, so its time does not depend on how often they occur.
+func (p pair) find(text string) int {
+	seconds := p.second.FindAllStringIndex(text, -1)
+	if len(seconds) == 0 {
+		return -1
+	}
+	next := 0
+	for _, m := range p.first.FindAllStringIndex(text, -1) {
+		for next < len(seconds) && seconds[next][0] < m[1] {
+			next++
+		}
+		if next == len(seconds) {
+			break
+		}
+		if at := seconds[next][0]; at-m[1] <= nearby && !strings.ContainsAny(text[m[1]:at], ";\n") {
+			return m[0]
+		}
+	}
+	return -1
 }
 
 const longLine = 3000
@@ -87,15 +139,24 @@ func Unreadable(text string) int {
 	return 0
 }
 
-var longWord = regexp.MustCompile(`[A-Za-z0-9+/_=-]{20,}`)
+var (
+	longWord   = regexp.MustCompile(`[A-Za-z0-9+/_=-]{20,}`)
+	password   = regexp.MustCompile(`[^\s:/@"']+:[^\s/@"']+@`)
+	secretFlag = regexp.MustCompile(`(?i)((?:^|[\s"'])-{0,2}[\w-]*(?:token|secret|passwd|password|api-?_?key|access-?_?key|auth|credential)[\w-]*["']?(?:\s*[=:]\s*|\s+))("[^"]*"|'[^']*'|[^\s;&|]+)`)
+	upper      = regexp.MustCompile(`[A-Z]`)
+	lower      = regexp.MustCompile(`[a-z]`)
+	digit      = regexp.MustCompile(`[0-9]`)
+)
 
 // Short makes a command fit on one line and hides words that could be keys.
 func Short(s string) string {
+	s = password.ReplaceAllString(s, "…@")
+	s = secretFlag.ReplaceAllString(s, "$1…")
 	s = longWord.ReplaceAllStringFunc(s, func(w string) string {
-		if strings.ContainsAny(w, "0123456789") && !strings.Contains(w, "/") {
-			return "…"
+		if strings.Contains(w, "/") && !(upper.MatchString(w) && lower.MatchString(w) && digit.MatchString(w)) {
+			return w // most likely a path
 		}
-		return w
+		return "…"
 	})
 	r := []rune(strings.Join(strings.Fields(s), " "))
 	if len(r) > 120 {

@@ -14,7 +14,7 @@
         "why": "Someone could reach internal services through your server.",
         "fix": "Allow only known hosts, and never let input set the host.",
         "needs": [
-          "\\b(request|req)\\b|@[\\w.]+\\.(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(request|req)\\b|(?ms)^[ \\t]*@.{0,300}?\\.\\s*(\\\\\\n\\s*)?(get|post|put|patch|delete|route|api_route|websocket)\\b",
           "\\b(requests|httpx|urllib|urlopen)\\b"
         ]
       },

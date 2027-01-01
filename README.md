@@ -50,7 +50,7 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 - Git history is searched for secrets only in your own app. Installed packages, lock files, images and fonts are not searched for secrets, and archives are not opened.
 - These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
 - Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
-- Links inside archives are skipped. Only one wheel per PyPI release is fetched.
+- Links inside archives are skipped.
 
 ## Develop
 

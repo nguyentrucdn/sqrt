@@ -70,7 +70,7 @@ func (c Check) recheck(ctx context.Context, root, work string, extra, files []st
 		return
 	}
 	copies := slices.Sorted(maps.Keys(names))
-	ours, err := narrow(work, dir, copies)
+	ours, err := narrow(work, dir, copies, false)
 	if err != nil {
 		return
 	}
