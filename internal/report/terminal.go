@@ -1,0 +1,114 @@
+// Package report writes scan results.
+package report
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+	"unicode"
+
+	"sqrt/internal/model"
+)
+
+// notTested lists the parts of release 1 that do not exist yet.
+const notTested = "secrets, build pipelines, code flaws, install scripts, runtime behaviour"
+
+const maxNotes = 3 // shown for each part
+
+// Clean makes text from a target harmless to print: no control, invisible or
+// direction-changing characters, which could rewrite or disguise the report.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			return '�'
+		}
+		return r
+	}, s)
+}
+
+// Terminal writes a short summary for people.
+func Terminal(w io.Writer, r model.ScanResult) error {
+	b := bufio.NewWriter(w)
+	line := func(format string, args ...any) {
+		for i, a := range args {
+			if s, ok := a.(string); ok {
+				args[i] = Clean(s)
+			}
+		}
+		fmt.Fprintf(b, format+"\n", args...)
+	}
+
+	name := strings.TrimSpace(r.Target.Name + " " + r.Target.Version)
+	if r.Mode == model.Vet {
+		line("Checked %s before use", name)
+	} else {
+		line("Checked %s", name)
+	}
+	state := ""
+	if r.Incomplete {
+		state = " (INCOMPLETE)"
+	}
+	line("\nRISK: %s%s", string(r.Rating), state)
+	if len(r.Findings) == 0 {
+		line("No issues found in the checks completed")
+	}
+
+	for _, f := range r.Findings {
+		mark := "✗"
+		if f.Confidence == model.AISuspected {
+			mark = "?"
+		}
+		line("\n%s %s", mark, f.Title)
+		tags := []string{string(f.Severity), strings.ReplaceAll(string(f.Confidence), "_", " ")}
+		if f.KnownExploited {
+			tags = append(tags, "KNOWN EXPLOITED")
+		}
+		line("  %s", strings.Join(tags, " · "))
+		if f.Location.File != "" {
+			place := f.Location.File
+			if f.Location.Line > 0 {
+				place = fmt.Sprintf("%s:%d", place, f.Location.Line)
+			}
+			line("  Where: %s", place)
+		}
+		line("  Found: %s", f.Evidence)
+		line("  Why:   %s", f.Why)
+		line("  Fix:   %s", f.Fix)
+	}
+
+	line("")
+	if r.Ignored == 1 {
+		line("1 finding hidden by this project's settings")
+	} else if r.Ignored > 1 {
+		line("%d findings hidden by this project's settings", r.Ignored)
+	}
+	writeCoverage(line, r.Coverage)
+	line("Not tested: %s", notTested)
+	return b.Flush()
+}
+
+func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
+	shown := map[string]int{}
+	var order []string
+	for _, c := range coverage {
+		if c.Detail == "" {
+			continue
+		}
+		if shown[c.Part]++; shown[c.Part] == 1 {
+			order = append(order, c.Part)
+		}
+		if shown[c.Part] <= maxNotes || c.Required && c.Status != model.Completed {
+			mark := "-"
+			if c.Status != model.Completed {
+				mark = "!"
+			}
+			line("%s %s: %s", mark, c.Part, c.Detail)
+		}
+	}
+	for _, p := range order {
+		if n := shown[p] - maxNotes; n > 0 {
+			line("- %s: and %d more", p, n)
+		}
+	}
+}
