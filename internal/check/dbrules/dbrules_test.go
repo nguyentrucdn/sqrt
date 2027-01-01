@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sqrt/internal/model"
+	"sqrt/internal/slow"
 )
 
 type sink struct {
@@ -136,14 +137,14 @@ func TestHostileFilesAreQuick(t *testing.T) {
 	} {
 		start := time.Now()
 		check(t, map[string]string{"supabase/x.sql": text})
-		if d := time.Since(start); d > 4*time.Second {
+		if d := time.Since(start); d > 4*slow.Factor*time.Second {
 			t.Errorf("%s took %s", name, d)
 		}
 	}
 	rules := "service cloud.firestore {" + strings.Repeat(" match /a/{b} { allow read: if false; }\n", 12500) + "}"
 	start := time.Now()
 	check(t, map[string]string{"firestore.rules": rules})
-	if d := time.Since(start); d > 4*time.Second {
+	if d := time.Since(start); d > 4*slow.Factor*time.Second {
 		t.Errorf("rules took %s", d)
 	}
 }

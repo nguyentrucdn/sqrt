@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"sqrt/internal/slow"
 	"sqrt/packs"
 )
 
@@ -125,7 +126,7 @@ func TestLargeAppsAreQuick(t *testing.T) {
 	}
 	start := time.Now()
 	rs, _, _, err := Find(context.Background(), dir, packs.Builtin, nil)
-	if d := time.Since(start); err != nil || len(rs) != 2000 || d > 20*time.Second {
+	if d := time.Since(start); err != nil || len(rs) != 2000 || d > 20*slow.Factor*time.Second {
 		t.Errorf("%d routes in %s, %v", len(rs), d, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

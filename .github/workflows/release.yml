@@ -22,6 +22,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go vet ./...
+      - run: go test ./... # the tests that measure time mean most without the race checker
       - run: go test -race ./...
       - run: go test -tags apps ./test
   # Only this job can write. It builds and uploads, and runs no tests or sample apps.

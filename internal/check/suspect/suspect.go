@@ -59,7 +59,6 @@ var kinds = []kind{
 		// A plain copy of the environment is how Python code starts other programs, so these
 		// need a sign of sending. See also sentLater.
 		`(?i)\b(json|data|params|body|content|files)\s*=\s*dict\(\s*os\.environ\s*\)|\b(urlencode|dumps|str|repr|encode)\(\s*(dict\(\s*)?os\.environ\b`,
-		`(?i)\b(post|put|urlopen|request|send\w*)\([^\n]{0,200}[,(]\s*dict\(\s*os\.environ\s*\)|\b(post|put|urlopen|request|send\w*)\(\s*dict\(\s*os\.environ\s*\)`,
 	), nil},
 }
 
@@ -161,12 +160,23 @@ func keyLines(text string, p *regexp.Regexp, found func(at, rank int)) {
 }
 
 var (
-	copied = regexp.MustCompile(`\b(\w+)\s*=\s*(?:dict\(\s*os\.environ\s*\)|os\.environ\.copy\(\))`)
-	passed = regexp.MustCompile(`\b(?:json|data|params|body|content|files)\s*=\s*(\w+)\b|\b(?:post|put|urlencode|dumps|str|repr|send\w*)\((?:[^\n()]{0,200},)?\s*(\w+)\s*[,)]`)
+	copied  = regexp.MustCompile(`\b(\w+)\s*=\s*(?:dict\(\s*os\.environ\s*\)|os\.environ\.copy\(\))`)
+	sending = regexp.MustCompile(`\b(?:json|data|params|body|content|files)\s*=\s*$|\b(?:post|put|urlopen|request|urlencode|dumps|str|repr|send\w*)\((?:[^()]*,)?\s*$`)
+	word    = regexp.MustCompile(`\w+`)
+	wholly  = regexp.MustCompile(`\bdict\(\s*os\.environ\s*\)`)
 )
 
-// sentLater finds a copy of the environment that is handed to something that sends.
+// sentLater finds the whole environment, or a copy of it, handed to something that sends.
 func sentLater(text string) int {
+	sent := func(at int) bool { // the text just before says what it is handed to
+		before := text[max(0, at-nearby):at]
+		return sending.MatchString(before[strings.LastIndexByte(before, '\n')+1:])
+	}
+	for _, m := range wholly.FindAllStringIndex(text, -1) {
+		if sent(m[0]) {
+			return m[0]
+		}
+	}
 	names := map[string]int{}
 	for _, m := range copied.FindAllStringSubmatchIndex(text, -1) {
 		if n := text[m[2]:m[3]]; names[n] == 0 {
@@ -176,8 +186,8 @@ func sentLater(text string) int {
 	if len(names) == 0 {
 		return -1
 	}
-	for _, m := range passed.FindAllStringSubmatch(text, -1) {
-		if at := names[m[1]+m[2]]; at > 0 {
+	for _, m := range word.FindAllStringIndex(text, -1) {
+		if at := names[text[m[0]:m[1]]]; at > 0 && at-1 != m[0] && sent(m[0]) {
 			return at - 1
 		}
 	}

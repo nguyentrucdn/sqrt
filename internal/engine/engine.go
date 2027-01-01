@@ -28,7 +28,7 @@ var (
 
 const (
 	maxDownload = 300 << 20
-	runTimeout  = 5 * time.Minute
+	runTimeout  = 10 * time.Minute
 )
 
 var maxOutput = 50 << 20 // bytes kept from each of stdout and stderr
