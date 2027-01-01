@@ -1,14 +1,13 @@
 package deps
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"sqrt/internal/check/place"
 	"sqrt/internal/model"
 )
 
@@ -35,7 +34,7 @@ func parseOSV(data []byte, root string) (out []model.Finding, files map[string]m
 	}
 	files = map[string]map[string]bool{}
 	for _, res := range r.Results {
-		file := relative(root, res.Source.Path)
+		file := place.Relative(root, res.Source.Path)
 		if files[file] == nil && len(res.Packages) > 0 {
 			files[file] = map[string]bool{}
 		}
@@ -109,23 +108,4 @@ func newFinding(name, version string, ids []string, score, summary string) model
 		f.Severity = model.Low
 	}
 	return f
-}
-
-// relative returns path below root, or "" if it is not inside.
-func relative(root, path string) string {
-	roots := []string{root}
-	if real, err := filepath.EvalSymlinks(root); err == nil {
-		roots = append(roots, real)
-	}
-	for _, r := range roots {
-		if rel, err := filepath.Rel(r, path); err == nil && filepath.IsLocal(rel) {
-			return filepath.ToSlash(rel)
-		}
-	}
-	return ""
-}
-
-func lastLine(b []byte) string {
-	lines := bytes.Split(bytes.TrimSpace(b), []byte("\n"))
-	return string(lines[len(lines)-1])
 }

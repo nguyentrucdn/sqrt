@@ -1,0 +1,251 @@
+{
+  "rules": [
+    {
+      "id": "py-command-injection",
+      "mode": "taint",
+      "languages": [
+        "python"
+      ],
+      "severity": "ERROR",
+      "message": "Web input reaches a system command",
+      "metadata": {
+        "class": "B2",
+        "title": "Web input reaches a system command",
+        "why": "Someone could run their own commands on the server.",
+        "fix": "Run the program without a shell and pass the input as a separate argument."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.args"
+                },
+                {
+                  "pattern": "$REQ.form"
+                },
+                {
+                  "pattern": "$REQ.values"
+                },
+                {
+                  "pattern": "$REQ.json"
+                },
+                {
+                  "pattern": "$REQ.data"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.files"
+                },
+                {
+                  "pattern": "$REQ.GET"
+                },
+                {
+                  "pattern": "$REQ.POST"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.COOKIES"
+                },
+                {
+                  "pattern": "$REQ.META"
+                },
+                {
+                  "pattern": "$REQ.FILES"
+                },
+                {
+                  "pattern": "$REQ.query_params"
+                },
+                {
+                  "pattern": "$REQ.path_params"
+                },
+                {
+                  "pattern": "$REQ.get_json(...)"
+                },
+                {
+                  "pattern": "$REQ.get_data(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.form(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(request|self\\.request|req|flask\\.request)$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\ndef $F(..., $P: $T = $D, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T, ...):\n  ..."
+                },
+                {
+                  "pattern": "@$APP.$M(...)\nasync def $F(..., $P: $T = $D, ...):\n  ..."
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^(get|post|put|patch|delete|route|api_route|websocket)$"
+              }
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: int, ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\ndef $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "pattern-not": "@$APP.$M(...)\nasync def $F(..., $P: $T = Depends(...), ...):\n  ..."
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "os.system($C)"
+                },
+                {
+                  "pattern": "os.popen($C, ...)"
+                },
+                {
+                  "pattern": "subprocess.getoutput($C)"
+                },
+                {
+                  "pattern": "subprocess.getstatusoutput($C)"
+                },
+                {
+                  "pattern": "subprocess.$F($C, ..., shell=True, ...)"
+                },
+                {
+                  "pattern": "asyncio.create_subprocess_shell($C, ...)"
+                },
+                {
+                  "pattern": "subprocess.$F([$SH, \"-c\", $C, ...], ...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$C"
+            }
+          ]
+        }
+      ],
+      "pattern-sanitizers": [
+        {
+          "pattern": "int(...)"
+        },
+        {
+          "pattern": "float(...)"
+        },
+        {
+          "pattern": "uuid.UUID(...)"
+        },
+        {
+          "pattern": "UUID(...)"
+        },
+        {
+          "pattern": "shlex.quote(...)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X not in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if <... $X in $L ...>:\n  ...\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M.get($K, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "len(...)"
+        },
+        {
+          "pattern": "$A == $B"
+        }
+      ]
+    }
+  ]
+}

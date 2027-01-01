@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -12,11 +13,11 @@ import (
 )
 
 // notTested lists the parts of release 1 that do not exist yet.
-const notTested = "secrets, build pipelines, code flaws, install scripts, runtime behaviour"
+const notTested = "install scripts, runtime behaviour"
 
 const (
 	maxNotes    = 3  // shown for each part
-	maxProblems = 10 // the same, for a part with failed checks
+	maxProblems = 10 // the same, for a part with something unchecked
 )
 
 // Clean makes text from a target harmless to print: no control, invisible or
@@ -57,7 +58,8 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("No issues found in the checks completed")
 	}
 
-	for _, f := range r.Findings {
+	for _, g := range group(r.Findings) {
+		f := g[0]
 		mark := "✗"
 		if f.Confidence == model.AISuspected {
 			mark = "?"
@@ -68,14 +70,10 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 			tags = append(tags, "KNOWN EXPLOITED")
 		}
 		line("  %s", strings.Join(tags, " · "))
-		if f.Location.File != "" {
-			place := f.Location.File
-			if f.Location.Line > 0 {
-				place = fmt.Sprintf("%s:%d", place, f.Location.Line)
-			}
-			line("  Where: %s", place)
+		if where := places(g); where != "" {
+			line("  Where: %s", where)
 		}
-		line("  Found: %s", f.Evidence)
+		line("  Found: %s%s", f.Evidence, others(g))
 		line("  Why:   %s", f.Why)
 		line("  Fix:   %s", f.Fix)
 	}
@@ -91,6 +89,68 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 	return b.Flush()
 }
 
+const maxPlaces = 3 // shown for each group of findings
+
+// group joins findings that differ only in where they are, keeping their order.
+func group(findings []model.Finding) [][]model.Finding {
+	type same struct {
+		id, title      string
+		severity       model.Level
+		confidence     model.Confidence
+		exploited, bad bool
+	}
+	index := map[same]int{}
+	var out [][]model.Finding
+	for _, f := range findings {
+		k := same{f.ID, f.Title, f.Severity, f.Confidence, f.KnownExploited, f.Malicious}
+		i, ok := index[k]
+		if !ok {
+			i = len(out)
+			index[k] = i
+			out = append(out, nil)
+		}
+		out[i] = append(out[i], f)
+	}
+	return out
+}
+
+// others says how many different things a group found, beyond the one shown.
+func others(g []model.Finding) string {
+	seen := map[string]bool{}
+	for _, f := range g {
+		seen[f.Evidence] = true
+	}
+	if len(seen) < 2 {
+		return ""
+	}
+	return fmt.Sprintf(" (and %d more)", len(seen)-1)
+}
+
+func places(g []model.Finding) string {
+	var shown []string
+	for _, f := range g {
+		p := f.Location.File
+		if p == "" {
+			continue
+		}
+		if f.Location.Line > 0 {
+			p = fmt.Sprintf("%s:%d", p, f.Location.Line)
+		}
+		if !slices.Contains(shown, p) {
+			shown = append(shown, p)
+		}
+	}
+	more := len(shown) - maxPlaces
+	if more <= 0 {
+		return strings.Join(shown, ", ")
+	}
+	unit := "places"
+	if more == 1 {
+		unit = "place"
+	}
+	return fmt.Sprintf("%s and %d more %s", strings.Join(shown[:maxPlaces], ", "), more, unit)
+}
+
 func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 	shown, limit := map[string]int{}, map[string]int{}
 	var order []string
@@ -101,7 +161,7 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		if shown[c.Part]++; shown[c.Part] == 1 {
 			order = append(order, c.Part)
 		}
-		if c.Required && c.Status != model.Completed {
+		if c.Status != model.Completed {
 			limit[c.Part] = maxProblems
 		}
 		if shown[c.Part] <= max(maxNotes, limit[c.Part]) {

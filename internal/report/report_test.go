@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,7 +20,7 @@ func text(t *testing.T, r model.ScanResult) string {
 	if strings.Contains(strings.ToLower(b.String()), "safe") {
 		t.Errorf("the report says %q", "safe")
 	}
-	if !strings.Contains(b.String(), "Not tested: secrets, build pipelines, code flaws, install scripts, runtime behaviour") {
+	if !strings.Contains(b.String(), "Not tested: install scripts, runtime behaviour") {
 		t.Errorf("the report does not say what was not tested:\n%s", b.String())
 	}
 	return b.String()
@@ -67,10 +68,10 @@ func TestTerminalGroupsManyNotes(t *testing.T) {
 		cov = append(cov, model.Coverage{Part: "package contents", Status: model.Skipped, Detail: "link skipped: x"})
 	}
 	got := text(t, model.ScanResult{Rating: model.Low, Coverage: cov})
-	if n := strings.Count(got, "link skipped"); n != 3 {
-		t.Errorf("%d notes shown; want 3", n)
+	if n := strings.Count(got, "link skipped"); n != 10 {
+		t.Errorf("%d notes shown; want 10", n)
 	}
-	has(t, got, "and 57 more")
+	has(t, got, "and 50 more")
 }
 
 func TestTerminalHidesControlCharacters(t *testing.T) {
@@ -116,4 +117,39 @@ func TestTerminalLimitsProblems(t *testing.T) {
 		t.Errorf("%d problems shown; want 10", n)
 	}
 	has(t, got, "dependencies: and 30 more")
+}
+
+func TestTerminalGroupsRepeats(t *testing.T) {
+	fs := []model.Finding{{ID: "sql", Title: "serious", Severity: model.High, Confidence: model.Likely, Location: model.Location{File: "db.js", Line: 7}}}
+	for i := range 200 {
+		fs = append(fs, model.Finding{ID: "pin", Title: "unpinned action", Severity: model.Medium, Confidence: model.Confirmed, Location: model.Location{File: "w.yml", Line: i + 1}})
+	}
+	got := text(t, model.ScanResult{Rating: model.High, Findings: fs})
+	if strings.Count(got, "unpinned action") != 1 || strings.Count(got, "w.yml:") != 3 {
+		t.Errorf("repeats were not grouped:\n%s", got)
+	}
+	has(t, got, "w.yml:1, w.yml:2, w.yml:3 and 197 more places")
+	if strings.Index(got, "serious") > strings.Index(got, "unpinned action") {
+		t.Error("the serious finding is not first")
+	}
+	// Different severity or confidence must stay visible.
+	got = text(t, model.ScanResult{Findings: []model.Finding{{ID: "x", Title: "t", Severity: model.High}, {ID: "x", Title: "t", Severity: model.Low}}})
+	if strings.Count(got, " t\n") != 2 {
+		t.Errorf("different severities were merged:\n%s", got)
+	}
+}
+
+func TestProblemsAreNotCut(t *testing.T) {
+	var r model.ScanResult
+	for i := range 6 {
+		r.Coverage = append(r.Coverage, model.Coverage{Part: "code", Status: model.Skipped, Detail: fmt.Sprintf("note %d", i)})
+	}
+	for _, e := range []string{"commit a", "commit b"} {
+		r.Findings = append(r.Findings, model.Finding{ID: "k", Title: "t", Evidence: e, Location: model.Location{File: "c.py"}})
+	}
+	var b strings.Builder
+	Terminal(&b, r)
+	if !strings.Contains(b.String(), "note 5") || !strings.Contains(b.String(), "commit a (and 1 more)") {
+		t.Error(b.String())
+	}
 }

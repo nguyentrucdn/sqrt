@@ -9,6 +9,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [roadmap.md](roadmap.md) | Every exploit class and the release that covers it |
 | [plans/release-1.md](plans/release-1.md) | The seven milestones of release 1 |
 | [plans/milestone-1-first-scan.md](plans/milestone-1-first-scan.md) | Detailed build steps for the first milestone |
+| [plans/milestone-2-secrets-pipelines-code.md](plans/milestone-2-secrets-pipelines-code.md) | Detailed build steps for the second milestone |
 
 **Research behind the design**
 

@@ -1,6 +1,9 @@
 package engine
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -172,5 +175,93 @@ func TestRunRemovesReadOnlyFiles(t *testing.T) {
 		if strings.HasPrefix(e.Name(), "sqrt-engine-") {
 			t.Errorf("left behind: %s", e.Name())
 		}
+	}
+}
+
+func archive(t *testing.T, name, body string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	w := tar.NewWriter(gz)
+	for n, c := range map[string]string{"README.md": "x", name: body} {
+		w.WriteHeader(&tar.Header{Name: n, Mode: 0o755, Size: int64(len(c))})
+		w.Write([]byte(c))
+	}
+	w.Close()
+	gz.Close()
+	return b.Bytes()
+}
+
+func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
+func TestInstallFromArchive(t *testing.T) {
+	const program = "#!/bin/sh\necho hi\n"
+	tgz := archive(t, "fake", program)
+	good := func() (Manager, Pin) {
+		m, p := setup(t, string(tgz))
+		p.Archive, p.SHA256 = sum(tgz), sum([]byte(program))
+		return m, p
+	}
+	m, p := good()
+	if err := m.Install(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := m.Run(context.Background(), p, t.TempDir()); err != nil || string(out.Stdout) != "hi\n" {
+		t.Errorf("Run = %q, %v", out.Stdout, err)
+	}
+	zero := strings.Repeat("0", 64)
+	for name, change := range map[string]func(*Pin){
+		"archive": func(p *Pin) { p.Archive = zero }, "program": func(p *Pin) { p.SHA256 = zero }, "missing": func(p *Pin) { p.Name = "other" },
+	} {
+		m, p := good()
+		change(&p)
+		if err := m.Install(context.Background(), p); err == nil {
+			t.Errorf("%s: installed a bad archive", name)
+		}
+		if _, err := m.Run(context.Background(), p, t.TempDir()); !errors.Is(err, ErrNotInstalled) {
+			t.Errorf("%s: Run error = %v; want ErrNotInstalled", name, err)
+		}
+	}
+}
+
+func TestAll(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			pins, err := All(goos, arch)
+			var names []string
+			for _, p := range pins {
+				names = append(names, p.Name)
+				if len(p.SHA256) != 64 || p.MB == 0 || !strings.Contains(p.URL, p.Version) || strings.HasSuffix(p.URL, ".tar.gz") != (len(p.Archive) == 64) {
+					t.Errorf("%s_%s: %+v", goos, arch, p)
+				}
+			}
+			if err != nil || !slices.Equal(names, []string{"osv-scanner", "gitleaks", "zizmor", "opengrep"}) {
+				t.Errorf("%s_%s: %v, %v", goos, arch, names, err)
+			}
+		}
+	}
+	if _, err := All("windows", "amd64"); err == nil {
+		t.Error("windows is not supported")
+	}
+}
+
+func TestRunWithGit(t *testing.T) {
+	if !HasGit() {
+		t.Skip("git is not installed")
+	}
+	m, p := install(t, "#!/bin/sh\ncommand -v git >/dev/null && echo git; command -v ls; git config --list; echo \"$GIT_CONFIG_NOSYSTEM $GIT_CONFIG_GLOBAL\"\n")
+	out, err := m.RunWith(context.Background(), Options{Git: true}, p, t.TempDir())
+	if err != nil || string(out.Stdout) != "git\n1 /dev/null\n" {
+		t.Errorf("output = %q %s, %v", out.Stdout, out.Stderr, err)
+	}
+}
+
+func TestGit(t *testing.T) {
+	if !HasGit() {
+		t.Skip("git is not installed")
+	}
+	out, err := Git(context.Background(), t.TempDir(), "rev-parse", "--git-dir")
+	if err != nil || out.ExitCode != 128 {
+		t.Errorf("Git outside a repository = %+v, %v", out, err)
 	}
 }

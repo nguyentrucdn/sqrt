@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"sqrt/internal/check/place"
 	"sqrt/internal/guard"
 	"sqrt/internal/manifest"
 	"sqrt/internal/model"
@@ -96,12 +97,21 @@ const (
 	noteNoList    = "GitHub's file list is not available"
 )
 
+var checked = regexp.MustCompile(`(?i)(^|/)\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$|\.([mc]?[jt]s|[jt]sx|py)$`)
+
+// isChecked reports whether a check reads this kind of file. Tests are left out of
+// many downloads on purpose, and matter less.
+func isChecked(file string) bool {
+	return manifest.IsDependencyFile(file) || checked.MatchString(file) && !place.IsExample(file)
+}
+
 // HidesContent reports whether a snapshot note means a check may have missed something.
 func HidesContent(note string) bool {
-	for _, p := range []string{"link skipped: ", noteMissing} {
-		if file, ok := strings.CutPrefix(note, p); ok {
-			return manifest.IsDependencyFile(file)
-		}
+	if file, ok := strings.CutPrefix(note, "link skipped: "); ok {
+		return manifest.IsDependencyFile(file)
+	}
+	if file, ok := strings.CutPrefix(note, noteMissing); ok {
+		return isChecked(file)
 	}
 	return strings.HasPrefix(note, "name conflict: ") || strings.HasPrefix(note, noteSubmodule) || note == noteNoList
 }

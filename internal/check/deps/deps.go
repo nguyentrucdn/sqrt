@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
 	"sqrt/internal/model"
@@ -35,6 +36,7 @@ type Check struct {
 	Guard   *guard.Guard
 	DepsURL string
 	KEVURL  string
+	NPMURL  string
 }
 
 // New returns a check that uses the public services.
@@ -44,6 +46,7 @@ func New(r Runner, g *guard.Guard) Check {
 		Guard:   g,
 		DepsURL: "https://api.deps.dev",
 		KEVURL:  "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+		NPMURL:  "https://registry.npmjs.org",
 	}
 }
 
@@ -80,10 +83,12 @@ func failed(err error) []model.Coverage {
 
 // checkPackage checks a published package, which rarely includes a lock file.
 func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string) ([]model.Finding, []model.Coverage) {
-	packages, resolveErr := c.resolve(ctx, s.Target)
+	packages, estimated, resolveErr := c.resolve(ctx, s.Target)
 	// The package's own copies of its dependencies are what really gets installed.
+	known := map[pkg]bool{newPkg(s.Target.Kind, s.Target.Name, s.Target.Version): true}
 	v := takeInventory(s.Root)
 	for p := range v.installed {
+		known[p] = true
 		if !slices.Contains(packages, p) {
 			packages = append(packages, p)
 		}
@@ -103,6 +108,12 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 		return nil, failed(err)
 	}
 	v.locate(got.findings)
+	if estimated {
+		markEstimated(got.findings, known)
+	}
+	if resolveErr != nil && estimated {
+		return got.findings, failed(fmt.Errorf("exact versions were estimated; %w", resolveErr))
+	}
 	if resolveErr != nil {
 		return got.findings, failed(resolveErr)
 	}
@@ -110,7 +121,25 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 	if len(packages) == 1 {
 		detail = "1 package checked"
 	}
+	if estimated {
+		detail += "; exact versions were estimated"
+	}
 	return got.findings, []model.Coverage{{Part: part, Required: true, Status: model.Completed, Detail: detail}}
+}
+
+// markEstimated lowers the confidence of flaws in versions we only expect npm to install.
+func markEstimated(findings []model.Finding, known map[pkg]bool) {
+	for i := range findings {
+		f := &findings[i]
+		certain := f.Location.File != ""
+		for p := range known {
+			certain = certain || strings.HasPrefix(f.Evidence, p.name+" "+p.version+" (")
+		}
+		if !certain {
+			f.Confidence = model.Likely
+			f.Why = "This version fits what the package asks for, but it is an estimate: npm may install a newer, fixed version."
+		}
+	}
 }
 
 func (c Check) checkFolder(ctx context.Context, s *model.Snapshot, mode model.Mode, work string, out model.Sink) ([]model.Finding, []model.Coverage) {
@@ -288,7 +317,7 @@ func (c Check) scan(ctx context.Context, work, root string, strict bool, target 
 	case 128: // no packages found
 		return r, nil
 	default:
-		return scanned{}, fmt.Errorf("osv-scanner failed with exit code %d: %s", got.ExitCode, lastLine(got.Stderr))
+		return scanned{}, fmt.Errorf("osv-scanner failed with exit code %d: %s", got.ExitCode, place.LastLine(got.Stderr))
 	}
 	b, err := os.ReadFile(output)
 	if err != nil {

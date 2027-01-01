@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -11,7 +12,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"sqrt/internal/guard"
 	"sqrt/internal/manifest"
@@ -72,7 +75,10 @@ func (h GitHub) Acquire(ctx context.Context, ref string, g *guard.Guard) (*model
 	return s, nil
 }
 
-const maxRestored = 200
+const (
+	maxRestored = 500
+	maxAtOnce   = 8 // downloads at the same time
+)
 
 // restore compares the archive with the commit. A repository's .gitattributes can
 // leave files out of the archive or change them, which would hide them from a scan.
@@ -96,7 +102,8 @@ func (h GitHub) restore(ctx context.Context, g *guard.Guard, repo, sha, dir stri
 	for _, e := range list.Tree {
 		names[strings.ToLower(e.Path)]++
 	}
-	fetched, others := 0, 0
+	others := 0
+	var missing []struct{ path, sha string }
 	for _, e := range list.Tree {
 		switch {
 		case e.Type == "commit":
@@ -104,12 +111,33 @@ func (h GitHub) restore(ctx context.Context, g *guard.Guard, repo, sha, dir stri
 		case e.Type != "blob" || e.Mode == "120000" || names[strings.ToLower(e.Path)] > 1:
 			// Folders, links and name conflicts are handled while unpacking.
 		case sameBlob(root, e.Path, e.SHA):
-		case !manifest.IsDependencyFile(e.Path):
+		case !isChecked(e.Path):
 			others++
 		default:
-			if fetched++; fetched > maxRestored || h.fetchFile(ctx, g, root, repo, sha, e.Path, e.SHA) != nil {
-				notes = append(notes, noteMissing+e.Path)
-			}
+			missing = append(missing, struct{ path, sha string }{e.Path, e.SHA})
+		}
+	}
+	slices.SortStableFunc(missing, func(a, b struct{ path, sha string }) int { // dependency files first
+		return cmp.Compare(rank(a.path), rank(b.path))
+	})
+	failed := make([]bool, len(missing))
+	slots := make(chan struct{}, maxAtOnce)
+	var wg sync.WaitGroup
+	for i, f := range missing {
+		if i >= maxRestored {
+			failed[i] = true
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			failed[i] = h.fetchFile(ctx, g, root, repo, sha, f.path, f.sha) != nil
+		})
+	}
+	wg.Wait()
+	for i, f := range missing {
+		if failed[i] {
+			notes = append(notes, noteMissing+f.path)
 		}
 	}
 	if others == 1 {
@@ -118,6 +146,13 @@ func (h GitHub) restore(ctx context.Context, g *guard.Guard, repo, sha, dir stri
 		notes = append(notes, fmt.Sprintf("%s%d other files", noteMissing, others))
 	}
 	return notes, ctx.Err()
+}
+
+func rank(file string) int {
+	if manifest.IsDependencyFile(file) {
+		return 0
+	}
+	return 1
 }
 
 func (h GitHub) fetchFile(ctx context.Context, g *guard.Guard, root *os.Root, repo, commit, file, want string) error {

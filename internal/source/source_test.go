@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"sqrt/internal/guard"
@@ -33,8 +34,11 @@ type fake struct {
 func newFake(t *testing.T) *fake {
 	t.Helper()
 	f := &fake{routes: map[string][]byte{}}
+	var mu sync.Mutex // requests can arrive together
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		f.requests = append(f.requests, r.URL.EscapedPath())
+		mu.Unlock()
 		b, ok := f.routes[r.URL.EscapedPath()]
 		if !ok {
 			w.WriteHeader(404)
@@ -303,24 +307,28 @@ func TestGitHubRestoresHiddenDependencyFiles(t *testing.T) {
 	link := map[string]any{"path": "yarn.lock", "type": "blob", "mode": "120000", "sha": sha}
 	f.json("/repos/o/r/git/trees/"+sha, map[string]any{"tree": []any{
 		blob("main.go", "x"), blob("a b/package-lock.json", "real"), blob("package.json", "original"),
-		blob("docs/x.md", "x"), blob("gone/yarn.lock", "x"), blob("../evil/package.json", "x"), sub, link,
+		blob("docs/x.md", "x"), blob("gone/yarn.lock", "x"), blob(".github/workflows/ci.yml", "w"), blob("src/server.js", "js"), blob("gone/a.py", "x"), blob("tests/a.py", "x"), blob("../evil/package.json", "x"), sub, link,
 	}})
 	f.routes["/o/r/tar.gz/"+sha] = tarGz(t, entry{name: "r/main.go", body: "x"}, entry{name: "r/package.json", body: "changed"}, entry{name: "r/yarn.lock", link: "x"})
 	f.routes["/o/r/"+sha+"/a%20b/package-lock.json"] = []byte("real")
 	f.routes["/o/r/"+sha+"/package.json"] = []byte("original")
+	f.routes["/o/r/"+sha+"/.github/workflows/ci.yml"] = []byte("w")
+	f.routes["/o/r/"+sha+"/src/server.js"] = []byte("js")
 	s, err := GitHub{f.URL, f.URL, f.URL}.Acquire(context.Background(), "github.com/o/r", f.Guard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read(t, s.Root, "a b/package-lock.json") != "real" || read(t, s.Root, "package.json") != "original" {
-		t.Error("the dependency files were not restored")
+	if read(t, s.Root, "a b/package-lock.json") != "real" || read(t, s.Root, "package.json") != "original" ||
+		read(t, s.Root, ".github/workflows/ci.yml") != "w" || read(t, s.Root, "src/server.js") != "js" {
+		t.Error("the files were not restored")
 	}
 	want := map[string]bool{ // note: whether it makes the scan incomplete
 		"link skipped: yarn.lock":                              true,
 		"submodule not fetched: vendor/sub":                    true,
 		"missing from GitHub's download: gone/yarn.lock":       true,
 		"missing from GitHub's download: ../evil/package.json": true,
-		"missing from GitHub's download: 1 other file":         false,
+		"missing from GitHub's download: 2 other files":        false,
+		"missing from GitHub's download: gone/a.py":            true,
 	}
 	for _, n := range s.Notes {
 		hides, ok := want[n]

@@ -124,7 +124,7 @@ type Reporter interface {
 
 ```
 packs/spring/
-  pack.yml            name, version, licence, minimum sqrt version
+  pack.json           name, version, licence, minimum sqrt version
   rules/              code patterns
   framework.yml       how routes and login checks appear
   paths.yml           attack path rules

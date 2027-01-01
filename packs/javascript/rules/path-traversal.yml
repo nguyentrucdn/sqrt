@@ -1,0 +1,243 @@
+{
+  "rules": [
+    {
+      "id": "js-path-traversal",
+      "mode": "taint",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "ERROR",
+      "message": "Web input chooses a file path",
+      "metadata": {
+        "class": "B6",
+        "title": "Web input chooses a file path",
+        "why": "Someone could read or change files outside the intended folder.",
+        "fix": "Keep only the file name, or check that the final path stays inside one folder."
+      },
+      "pattern-sources": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$REQ.query"
+                },
+                {
+                  "pattern": "$REQ.body"
+                },
+                {
+                  "pattern": "$REQ.params"
+                },
+                {
+                  "pattern": "$REQ.headers"
+                },
+                {
+                  "pattern": "$REQ.cookies"
+                },
+                {
+                  "pattern": "$REQ.url"
+                },
+                {
+                  "pattern": "$REQ.originalUrl"
+                },
+                {
+                  "pattern": "$REQ.nextUrl"
+                },
+                {
+                  "pattern": "$REQ.param(...)"
+                },
+                {
+                  "pattern": "$REQ.header(...)"
+                },
+                {
+                  "pattern": "$REQ.get(...)"
+                },
+                {
+                  "pattern": "$REQ.json(...)"
+                },
+                {
+                  "pattern": "$REQ.text(...)"
+                },
+                {
+                  "pattern": "$REQ.formData(...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$REQ",
+                "regex": "^(req|request|ctx|ctx\\.request|ctx\\.req|c\\.req|context)$"
+              }
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern-inside": "export async function $F($R, {params, ...}, ...) { ... }"
+                },
+                {
+                  "pattern-inside": "export async function $F($R, {params, ...}: $T, ...) { ... }"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$F",
+                "regex": "^(GET|POST|PUT|PATCH|DELETE)$"
+              }
+            },
+            {
+              "pattern": "params.$K"
+            }
+          ]
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "$FS.$M($P, ...)"
+                }
+              ]
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$FS",
+                "regex": "^(fs|fsp|fsPromises|fs\\.promises|promises)$"
+              }
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^(readFile|writeFile|appendFile|unlink|rm|rmdir|readdir|open|copyFile|rename|mkdir|stat|truncate)(Sync)?$|^create(Read|Write)Stream$"
+              }
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "readFile($P, ...)"
+                },
+                {
+                  "pattern": "readFileSync($P, ...)"
+                },
+                {
+                  "pattern": "writeFile($P, ...)"
+                },
+                {
+                  "pattern": "writeFileSync($P, ...)"
+                },
+                {
+                  "pattern": "createReadStream($P, ...)"
+                },
+                {
+                  "pattern": "$RES.sendFile($P)"
+                },
+                {
+                  "pattern": "$RES.download($P, ...)"
+                },
+                {
+                  "pattern": "require($P)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ],
+      "pattern-sanitizers": [
+        {
+          "pattern": "parseInt(...)"
+        },
+        {
+          "pattern": "parseFloat(...)"
+        },
+        {
+          "pattern": "Number(...)"
+        },
+        {
+          "pattern": "path.basename(...)"
+        },
+        {
+          "pattern": "basename(...)"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... [...].includes($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... $L.includes($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... $L.has($X) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern": "$M[$K]"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^[A-Z][A-Z0-9_]*$"
+              }
+            }
+          ]
+        },
+        {
+          "pattern": "$A === $B"
+        },
+        {
+          "pattern": "$A == $B"
+        },
+        {
+          "pattern": "$X.length"
+        },
+        {
+          "patterns": [
+            {
+              "pattern-inside": "if (<... $X.startsWith(...) ...>) $S\n..."
+            },
+            {
+              "pattern": "$X"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

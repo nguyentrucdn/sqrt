@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"sqrt/internal/check/place"
 	"sqrt/internal/manifest"
 	"sqrt/internal/model"
 )
@@ -50,7 +51,7 @@ var installedPath = regexp.MustCompile(`(^|/)node_modules/(@[^/]+/)?[^/@][^/]*/p
 func takeInventory(root string) *inventory {
 	v := &inventory{root: root, requirements: map[string][]string{}, empty: map[string]bool{}, installed: map[pkg]string{}, own: map[string]bool{}}
 	filepath.WalkDir(root, func(full string, d fs.DirEntry, err error) error {
-		p := relative(root, full)
+		p := place.Relative(root, full)
 		if err != nil {
 			v.problem("could not read %s", p)
 			if d != nil && d.IsDir() {

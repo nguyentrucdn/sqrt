@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -144,10 +145,10 @@ func TestSetup(t *testing.T) {
 	var installed []string
 	var o, e bytes.Buffer
 	a := app{install: func(_ context.Context, p engine.Pin) error { installed = append(installed, p.Name); return nil }}
-	if code := a.run(context.Background(), []string{"setup"}, &o, &e); code != 0 || len(installed) != 1 {
+	if code := a.run(context.Background(), []string{"setup"}, &o, &e); code != 0 || len(installed) != 4 {
 		t.Fatalf("code %d, installed %v, stderr %q", code, installed, e.String())
 	}
-	for _, want := range []string{"osv-scanner 2.8.1", "osv.dev", "deps.dev", "npm", "PyPI", "GitHub", "No code is sent"} {
+	for _, want := range []string{"osv-scanner 2.8.1", "gitleaks 8.30.1", "zizmor 1.33.1", "opengrep 2.2.0", "MB", "osv.dev", "deps.dev", "npm", "PyPI", "GitHub", "No code is sent"} {
 		if !strings.Contains(o.String(), want) {
 			t.Errorf("setup does not mention %q:\n%s", want, o.String())
 		}
@@ -169,5 +170,14 @@ func TestErrorsAreCleaned(t *testing.T) {
 	a := app{sources: []source.Source{failingSource{}}}
 	if code := a.run(context.Background(), []string{"scan", "x"}, &o, &e); code != 2 || strings.Contains(e.String(), "\x1b") {
 		t.Errorf("code %d, stderr %q", code, e.String())
+	}
+}
+
+func TestPackOption(t *testing.T) {
+	var got []string
+	a := app{sources: source.Default(), code: func(packs []string) core.Check { got = packs; return fakeCheck{status: model.Completed} }}
+	var o, e bytes.Buffer
+	if code := a.run(context.Background(), []string{"scan", t.TempDir(), "--pack", "one", "--pack=two"}, &o, &e); code != 0 || !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("code %d, packs %q, %s", code, got, e.String())
 	}
 }
