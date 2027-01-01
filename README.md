@@ -29,7 +29,8 @@ Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, 
 
 - It never runs the target's code and never calls `npm` or `pip`.
 - Archives cannot write outside their temporary folder.
-- When you check someone else's app, that app's own settings cannot hide findings.
+- When you check someone else's app, its scanner settings and ignore files cannot hide findings. Dependency files it leaves out of GitHub's download are fetched separately.
+- Every dependency file it recognises must really be read. Otherwise the result says **INCOMPLETE**.
 - The scanning engine is pinned and its checksum is verified before every run.
 
 ## Privacy
@@ -39,7 +40,8 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 ## Known limits
 
 - A very new release may be missing from deps.dev. The scan then checks only the package itself and says **INCOMPLETE**. In a check on 2027-01-01, releases from the previous two weeks were missing.
-- A project without a lock file is reported as not checked.
+- These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
+- Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
 - Links inside archives are skipped. Only one wheel per PyPI release is fetched.
 
 ## Develop

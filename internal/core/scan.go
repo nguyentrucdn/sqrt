@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"sqrt/internal/model"
+	"sqrt/internal/source"
 )
 
 // Check inspects a snapshot. It must not write to it or run anything in it.
@@ -30,8 +30,7 @@ func Scan(ctx context.Context, s *model.Snapshot, mode model.Mode, checks map[st
 	for _, n := range s.Notes {
 		out.AddCoverage(model.Coverage{
 			Part: "package contents", Status: model.Skipped, Detail: n,
-			// Two files competing for one name can hide content. Other notes cannot affect today's checks.
-			Required: strings.HasPrefix(n, "name conflict:"),
+			Required: source.HidesContent(n),
 		})
 	}
 	for _, name := range slices.Sorted(maps.Keys(checks)) {

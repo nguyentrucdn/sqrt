@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -186,5 +188,23 @@ func TestExtractRejectsBrokenArchives(t *testing.T) {
 	}
 	if _, err := ExtractZip(bytes.NewReader(junk), int64(len(junk)), t.TempDir(), DefaultLimits); err == nil {
 		t.Error("ExtractZip accepted junk")
+	}
+}
+
+func TestExtractStopsEndlessStream(t *testing.T) {
+	c := &cappedReader{strings.NewReader(strings.Repeat("x", 100)), 50}
+	if _, err := io.Copy(io.Discard, c); !errors.Is(err, ErrUnsafeArchive) {
+		t.Errorf("error = %v; want ErrUnsafeArchive", err)
+	}
+	// Headers alone must not get past the limit either.
+	var es []entry
+	for i := range 3000 {
+		es = append(es, entry{name: fmt.Sprintf("%d-%s", i, strings.Repeat("n", 900)), link: "x"})
+	}
+	if _, err := ExtractTarGz(bytes.NewReader(tarGz(t, es...)), t.TempDir(), Limits{100_000, 1, 1, 10}); err != nil {
+		t.Errorf("links within the limits: %v", err)
+	}
+	if _, err := ExtractTarGz(bytes.NewReader(tarGz(t, es...)), t.TempDir(), Limits{10, 1, 1, 10}); !errors.Is(err, ErrUnsafeArchive) {
+		t.Errorf("error = %v; want ErrUnsafeArchive", err)
 	}
 }

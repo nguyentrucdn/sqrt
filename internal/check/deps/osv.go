@@ -3,7 +3,6 @@ package deps
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -12,8 +11,6 @@ import (
 
 	"sqrt/internal/model"
 )
-
-var errNoPackages = errors.New("no dependency files found")
 
 type osvReport struct {
 	Results []struct {
@@ -30,15 +27,20 @@ type osvReport struct {
 }
 
 // parseOSV turns OSV-Scanner output into one finding for each distinct flaw.
-func parseOSV(data []byte, root string) ([]model.Finding, error) {
+// files holds the package names read from each file; files outside root are under "".
+func parseOSV(data []byte, root string) (out []model.Finding, files map[string]map[string]bool, err error) {
 	var r osvReport
 	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, fmt.Errorf("read osv-scanner result: %w", err)
+		return nil, nil, fmt.Errorf("read osv-scanner result: %w", err)
 	}
-	var out []model.Finding
+	files = map[string]map[string]bool{}
 	for _, res := range r.Results {
 		file := relative(root, res.Source.Path)
+		if files[file] == nil && len(res.Packages) > 0 {
+			files[file] = map[string]bool{}
+		}
 		for _, p := range res.Packages {
+			files[file][p.Package.Name] = true
 			summaries := map[string]string{}
 			for _, v := range p.Vulnerabilities {
 				summaries[v.ID] = v.Summary
@@ -59,7 +61,7 @@ func parseOSV(data []byte, root string) ([]model.Finding, error) {
 			}
 		}
 	}
-	return out, nil
+	return out, files, nil
 }
 
 // firstSummary returns the first summary any advisory in a group has.

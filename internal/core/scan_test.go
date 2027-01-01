@@ -80,3 +80,9 @@ func TestScanOrder(t *testing.T) {
 		t.Error("the order depends on the input order")
 	}
 }
+
+func TestScanLinkedDependencyFileIsIncomplete(t *testing.T) {
+	if r := scan([]string{"link skipped: app/package-lock.json"}, nil); !r.Incomplete {
+		t.Errorf("result = %+v", r)
+	}
+}

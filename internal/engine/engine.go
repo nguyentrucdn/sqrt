@@ -36,6 +36,17 @@ type Manager struct {
 	Guard *guard.Guard
 }
 
+// removeAll also removes folders that an engine made read-only.
+func removeAll(dir string) error {
+	filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
+	return os.RemoveAll(dir)
+}
+
 // Output is what an engine produced. A non-zero exit code is not an error.
 type Output struct {
 	ExitCode       int
@@ -102,13 +113,14 @@ func (m Manager) Run(ctx context.Context, p Pin, workdir string, args ...string)
 	if err != nil {
 		return Output{}, err
 	}
-	defer os.RemoveAll(home)
+	defer removeAll(home)
 	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, m.path(p), args...)
 	cmd.Dir = workdir
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + home}
+	// An empty folder as PATH: an engine must not find and run tools such as go or git.
+	cmd.Env = []string{"PATH=" + home, "HOME=" + home, "TMPDIR=" + home}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second

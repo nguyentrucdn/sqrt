@@ -195,7 +195,7 @@ func TestRejectsBadNamesBeforeAnyRequest(t *testing.T) {
 	for _, ref := range []string{"npm:../x", "npm:x?y", "npm:x/y", "npm:@s", "npm:", "npm:x@1/2", "npm:x@",
 		"pypi:../x", "pypi:x/y", "pypi:", "pypi:x@1?2",
 		"github.com/o", "github.com/o/r/tree/main", "github.com/../r", "github.com/o/..", "github.com/o/r?x"} {
-		s, err := Find(ref, []Source{NPM{f.URL}, PyPI{f.URL}, GitHub{f.URL, f.URL}})
+		s, err := Find(ref, []Source{NPM{f.URL}, PyPI{f.URL}, GitHub{f.URL, f.URL, f.URL}})
 		if err != nil {
 			t.Errorf("Find(%q): %v", ref, err)
 			continue
@@ -211,7 +211,7 @@ func TestRejectsBadNamesBeforeAnyRequest(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	f := newFake(t)
-	for ref, s := range map[string]Source{"npm:x": NPM{f.URL}, "pypi:x": PyPI{f.URL}, "github.com/o/r": GitHub{f.URL, f.URL}} {
+	for ref, s := range map[string]Source{"npm:x": NPM{f.URL}, "pypi:x": PyPI{f.URL}, "github.com/o/r": GitHub{f.URL, f.URL, f.URL}} {
 		_, err := s.Acquire(context.Background(), ref, f.Guard)
 		if err == nil || err.Error() != "not found: "+ref || !errors.Is(err, guard.ErrNotFound) {
 			t.Errorf("%s error = %v", ref, err)
@@ -264,24 +264,101 @@ func TestPyPI(t *testing.T) {
 	noTempLeft(t)
 }
 
+// blob returns a git tree entry for a file.
+func blob(path, body string) map[string]any {
+	sum := sha1.Sum([]byte(fmt.Sprintf("blob %d\x00%s", len(body), body)))
+	return map[string]any{"path": path, "type": "blob", "mode": "100644", "sha": hex.EncodeToString(sum[:])}
+}
+
 func TestGitHub(t *testing.T) {
 	f := newFake(t)
 	sha := strings.Repeat("ab", 20)
 	f.json("/repos/o/r/commits/HEAD", map[string]string{"sha": sha})
+	f.json("/repos/o/r/git/trees/"+sha, map[string]any{"tree": []any{blob("main.go", "x")}})
 	f.routes["/o/r/tar.gz/"+sha] = tarGz(t, entry{name: "r-" + sha + "/main.go", body: "x"})
+	gh := GitHub{f.URL, f.URL, f.URL}
 	for _, ref := range []string{"github.com/o/r", "https://github.com/o/r/", "https://github.com/o/r.git"} {
-		s, err := GitHub{f.URL, f.URL}.Acquire(context.Background(), ref, f.Guard)
+		s, err := gh.Acquire(context.Background(), ref, f.Guard)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Target.Commit != sha || s.Target.Name != "o/r" {
-			t.Errorf("target = %+v", s.Target)
+		if s.Target.Commit != sha || s.Target.Name != "o/r" || len(s.Notes) != 0 {
+			t.Errorf("snapshot = %+v", s)
 		}
-		read(t, s.Root, "r-"+sha, "main.go")
+		read(t, s.Root, "main.go")
 		cleanup(t, s)
 	}
 	f.json("/repos/o/r/commits/HEAD", map[string]string{"sha": "../../evil"})
-	if _, err := (GitHub{f.URL, f.URL}).Acquire(context.Background(), "github.com/o/r", f.Guard); err == nil {
+	if _, err := gh.Acquire(context.Background(), "github.com/o/r", f.Guard); err == nil {
 		t.Error("accepted a malformed commit ID")
+	}
+}
+
+// .gitattributes can leave files out of GitHub's archive, or change them.
+func TestGitHubRestoresHiddenDependencyFiles(t *testing.T) {
+	f := newFake(t)
+	sha := strings.Repeat("ab", 20)
+	f.json("/repos/o/r/commits/HEAD", map[string]string{"sha": sha})
+	sub := map[string]any{"path": "vendor/sub", "type": "commit", "mode": "160000", "sha": sha}
+	link := map[string]any{"path": "yarn.lock", "type": "blob", "mode": "120000", "sha": sha}
+	f.json("/repos/o/r/git/trees/"+sha, map[string]any{"tree": []any{
+		blob("main.go", "x"), blob("a b/package-lock.json", "real"), blob("package.json", "original"),
+		blob("docs/x.md", "x"), blob("gone/yarn.lock", "x"), blob("../evil/package.json", "x"), sub, link,
+	}})
+	f.routes["/o/r/tar.gz/"+sha] = tarGz(t, entry{name: "r/main.go", body: "x"}, entry{name: "r/package.json", body: "changed"}, entry{name: "r/yarn.lock", link: "x"})
+	f.routes["/o/r/"+sha+"/a%20b/package-lock.json"] = []byte("real")
+	f.routes["/o/r/"+sha+"/package.json"] = []byte("original")
+	s, err := GitHub{f.URL, f.URL, f.URL}.Acquire(context.Background(), "github.com/o/r", f.Guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, s.Root, "a b/package-lock.json") != "real" || read(t, s.Root, "package.json") != "original" {
+		t.Error("the dependency files were not restored")
+	}
+	want := map[string]bool{ // note: whether it makes the scan incomplete
+		"link skipped: yarn.lock":                              true,
+		"submodule not fetched: vendor/sub":                    true,
+		"missing from GitHub's download: gone/yarn.lock":       true,
+		"missing from GitHub's download: ../evil/package.json": true,
+		"missing from GitHub's download: 1 other file":         false,
+	}
+	for _, n := range s.Notes {
+		hides, ok := want[n]
+		if !ok || HidesContent(n) != hides {
+			t.Errorf("note %q: known %v, hides content %v", n, ok, HidesContent(n))
+		}
+		delete(want, n)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing notes: %v", want)
+	}
+	cleanup(t, s)
+}
+
+func TestGitHubUnknownFileList(t *testing.T) {
+	f := newFake(t)
+	sha := strings.Repeat("ab", 20)
+	f.json("/repos/o/r/commits/HEAD", map[string]string{"sha": sha})
+	f.routes["/o/r/tar.gz/"+sha] = tarGz(t, entry{name: "r/main.go", body: "x"})
+	for _, tree := range []map[string]any{nil, {"truncated": true, "tree": []any{blob("main.go", "x")}}} {
+		if tree != nil {
+			f.json("/repos/o/r/git/trees/"+sha, tree)
+		}
+		s, err := GitHub{f.URL, f.URL, f.URL}.Acquire(context.Background(), "github.com/o/r", f.Guard)
+		if err != nil || len(s.Notes) != 1 || !HidesContent(s.Notes[0]) {
+			t.Fatalf("snapshot %+v, %v; want one note that makes the scan incomplete", s, err)
+		}
+		cleanup(t, s)
+	}
+}
+
+func TestHidesContent(t *testing.T) {
+	for note, want := range map[string]bool{
+		"name conflict: a": true, "link skipped: a/package-lock.json": true, "link skipped: a": false,
+		NoteWeakChecksum: false, "not inspected: x.whl": false,
+	} {
+		if HidesContent(note) != want {
+			t.Errorf("HidesContent(%q) = %v", note, !want)
+		}
 	}
 }

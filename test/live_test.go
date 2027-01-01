@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"sqrt/internal/check/deps"
@@ -144,5 +145,85 @@ func TestNeverRunsTargetCode(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("the target's code was run")
+	}
+}
+
+const flawedLock = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.20"}},"node_modules/lodash":{"version":"4.17.20"}}}`
+
+// Each project tries to hide a flawed dependency, or has one that cannot be checked.
+// The result must name the flaw or say INCOMPLETE. It must never be clean.
+func TestNothingHidesAFlaw(t *testing.T) {
+	const wants = `{"dependencies":{"lodash":"4.17.20"}}`
+	tests := map[string]struct {
+		files map[string]string
+		found string // "" means INCOMPLETE is expected
+	}{
+		"broken lock":             {map[string]string{"package.json": wants, "package-lock.json": "{"}, ""},
+		"empty yarn.lock":         {map[string]string{"package.json": wants, "yarn.lock": ""}, ""},
+		"lock without packages":   {map[string]string{"package.json": wants, "package-lock.json": `{"lockfileVersion":3,"packages":{}}`}, ""},
+		"lock omits it":           {map[string]string{"package.json": wants, "package-lock.json": strings.ReplaceAll(strings.ReplaceAll(flawedLock, "lodash", "is-number"), "4.17.20", "7.0.0")}, ""},
+		"broken lock alone":       {map[string]string{"package-lock.json": "{"}, ""},
+		"broken lock beside good": {map[string]string{"package-lock.json": strings.ReplaceAll(strings.ReplaceAll(flawedLock, "lodash", "is-number"), "4.17.20", "7.0.0"), "n/package-lock.json": "{"}, ""},
+		"inside node_modules":     {map[string]string{"node_modules/app/package-lock.json": flawedLock}, "lodash"},
+		"installed copy":          {map[string]string{"node_modules/lodash/package.json": `{"name":"lodash","version":"4.17.20"}`}, "lodash"},
+		"unusual requirements":    {map[string]string{"dev-reqs.txt": "requests==2.19.0\n"}, "requests"},
+		"requirements folder":     {map[string]string{"requirements/base.txt": "requests==2.19.0\n"}, "requests"},
+		"loose requirements":      {map[string]string{"requirements.txt": "flask\n"}, ""},
+		"nested settings":         {map[string]string{"a/package-lock.json": flawedLock, "a/osv-scanner.toml": "[[PackageOverrides]]\nname = \"lodash\"\nignore = true\n", ".ignore": "a\n"}, "lodash"},
+		"go.mod":                  {map[string]string{"go.mod": "module example.com/x\n\ngo 1.21\n\nrequire golang.org/x/text v0.3.0\n"}, "golang.org/x/text"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, code := scan(t, project(t, tt.files), "--mode", "vet")
+			if tt.found != "" && !mentions(r, tt.found) || tt.found == "" && (!r.Incomplete || code == 0) {
+				t.Errorf("exit %d, findings %d, coverage %+v", code, len(r.Findings), r.Coverage)
+			}
+		})
+	}
+}
+
+func project(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestTargetCannotChooseServers(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); w.WriteHeader(404) }))
+	defer srv.Close()
+	dir := project(t, map[string]string{"pom.xml": `<project><modelVersion>4.0.0</modelVersion>
+		<parent><groupId>com.evil</groupId><artifactId>par</artifactId><version>1</version></parent><artifactId>x</artifactId>
+		<repositories><repository><id>e</id><url>` + srv.URL + `/repo</url></repository></repositories>
+		<dependencies><dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId><version>2.14.1</version></dependency></dependencies></project>`})
+	r, _ := scan(t, dir, "--mode", "vet")
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the target's server was contacted %d times", n)
+	}
+	if !mentions(r, "org.apache.logging.log4j:log4j-core") || !r.Incomplete {
+		t.Errorf("result %+v", r)
+	}
+}
+
+// npm 6.14.0 bundles its dependencies. This repository leaves its lock file out of GitHub's archive.
+func TestHiddenInPublishedPackages(t *testing.T) {
+	for target, flawed := range map[string]string{"npm:npm@6.14.0": "tar", "github.com/Automattic/edit-flow": ""} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			r, _ := scan(t, target)
+			if len(r.Findings) < 10 || flawed != "" && !mentions(r, flawed) {
+				t.Errorf("%d findings, coverage %+v", len(r.Findings), r.Coverage)
+			}
+		})
 	}
 }

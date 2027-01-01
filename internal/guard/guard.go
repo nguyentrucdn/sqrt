@@ -33,6 +33,7 @@ var allowedHosts = []string{
 	"files.pythonhosted.org",
 	"api.github.com",
 	"codeload.github.com",
+	"raw.githubusercontent.com",
 	"github.com",
 	"release-assets.githubusercontent.com",
 	"objects.githubusercontent.com",

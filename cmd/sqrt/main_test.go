@@ -157,3 +157,17 @@ func TestSetup(t *testing.T) {
 		t.Errorf("failed setup: code %d, stderr %q", code, e.String())
 	}
 }
+
+type failingSource struct{ fakeSource }
+
+func (failingSource) Acquire(context.Context, string, *guard.Guard) (*model.Snapshot, error) {
+	return nil, errors.New("bad \x1b[2J name")
+}
+
+func TestErrorsAreCleaned(t *testing.T) {
+	var o, e bytes.Buffer
+	a := app{sources: []source.Source{failingSource{}}}
+	if code := a.run(context.Background(), []string{"scan", "x"}, &o, &e); code != 2 || strings.Contains(e.String(), "\x1b") {
+		t.Errorf("code %d, stderr %q", code, e.String())
+	}
+}

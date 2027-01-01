@@ -70,7 +70,7 @@ func TestInstallRejectsWrongChecksum(t *testing.T) {
 func TestRunRejectsChangedEngine(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	m, p := install(t, "#!/bin/sh\n")
-	if err := os.WriteFile(m.path(p), []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
+	if err := os.WriteFile(m.path(p), []byte("#!/bin/sh\n/usr/bin/touch "+marker+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Run(context.Background(), p, t.TempDir()); !errors.Is(err, ErrChecksum) {
@@ -127,7 +127,7 @@ func TestRunReturnsExitCodeAndOutput(t *testing.T) {
 
 func TestRunStopsChildren(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "child")
-	m, p := install(t, "#!/bin/sh\n(sleep 2; touch \"$1\") &\nsleep 30\n")
+	m, p := install(t, "#!/bin/sh\n(/bin/sleep 2; /usr/bin/touch \"$1\") &\n/bin/sleep 30\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	start := time.Now()
@@ -147,8 +147,30 @@ func TestRunLimitsOutput(t *testing.T) {
 	old := maxOutput
 	maxOutput = 1000
 	defer func() { maxOutput = old }()
-	m, p := install(t, "#!/bin/sh\nhead -c 5000 /dev/zero\n")
+	m, p := install(t, "#!/bin/sh\n/usr/bin/head -c 5000 /dev/zero\n")
 	if _, err := m.Run(context.Background(), p, t.TempDir()); err == nil {
 		t.Error("output over the limit was accepted")
+	}
+}
+
+func TestRunCannotFindOtherPrograms(t *testing.T) {
+	m, p := install(t, "#!/bin/sh\ncommand -v git || command -v go || command -v ls\n")
+	if out, err := m.Run(context.Background(), p, t.TempDir()); err != nil || len(out.Stdout) != 0 {
+		t.Errorf("the engine can find %q, %v", out.Stdout, err)
+	}
+}
+
+func TestRunRemovesReadOnlyFiles(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	m, p := install(t, "#!/bin/sh\n/bin/mkdir -p \"$HOME/a/b\"; echo x > \"$HOME/a/b/c\"; /bin/chmod -R a-w \"$HOME/a\"\n")
+	if _, err := m.Run(context.Background(), p, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	es, _ := os.ReadDir(tmp)
+	for _, e := range es {
+		if strings.HasPrefix(e.Name(), "sqrt-engine-") {
+			t.Errorf("left behind: %s", e.Name())
+		}
 	}
 }

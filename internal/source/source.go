@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"sqrt/internal/guard"
+	"sqrt/internal/manifest"
 	"sqrt/internal/model"
 )
 
@@ -39,7 +40,7 @@ func Default() []Source {
 	return []Source{
 		NPM{"https://registry.npmjs.org"},
 		PyPI{"https://pypi.org"},
-		GitHub{"https://api.github.com", "https://codeload.github.com"},
+		GitHub{"https://api.github.com", "https://codeload.github.com", "https://raw.githubusercontent.com"},
 		Folder{},
 	}
 }
@@ -87,6 +88,22 @@ func getJSON(ctx context.Context, g *guard.Guard, url, ref string, v any) error 
 		return fmt.Errorf("read details of %s: %w", ref, err)
 	}
 	return nil
+}
+
+const (
+	noteMissing   = "missing from GitHub's download: "
+	noteSubmodule = "submodule not fetched: "
+	noteNoList    = "GitHub's file list is not available"
+)
+
+// HidesContent reports whether a snapshot note means a check may have missed something.
+func HidesContent(note string) bool {
+	for _, p := range []string{"link skipped: ", noteMissing} {
+		if file, ok := strings.CutPrefix(note, p); ok {
+			return manifest.IsDependencyFile(file)
+		}
+	}
+	return strings.HasPrefix(note, "name conflict: ") || strings.HasPrefix(note, noteSubmodule) || note == noteNoList
 }
 
 type notFound struct{ ref string }

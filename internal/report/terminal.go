@@ -14,7 +14,10 @@ import (
 // notTested lists the parts of release 1 that do not exist yet.
 const notTested = "secrets, build pipelines, code flaws, install scripts, runtime behaviour"
 
-const maxNotes = 3 // shown for each part
+const (
+	maxNotes    = 3  // shown for each part
+	maxProblems = 10 // the same, for a part with failed checks
+)
 
 // Clean makes text from a target harmless to print: no control, invisible or
 // direction-changing characters, which could rewrite or disguise the report.
@@ -89,7 +92,7 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 }
 
 func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
-	shown := map[string]int{}
+	shown, limit := map[string]int{}, map[string]int{}
 	var order []string
 	for _, c := range coverage {
 		if c.Detail == "" {
@@ -98,7 +101,10 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		if shown[c.Part]++; shown[c.Part] == 1 {
 			order = append(order, c.Part)
 		}
-		if shown[c.Part] <= maxNotes || c.Required && c.Status != model.Completed {
+		if c.Required && c.Status != model.Completed {
+			limit[c.Part] = maxProblems
+		}
+		if shown[c.Part] <= max(maxNotes, limit[c.Part]) {
 			mark := "-"
 			if c.Status != model.Completed {
 				mark = "!"
@@ -107,7 +113,7 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		}
 	}
 	for _, p := range order {
-		if n := shown[p] - maxNotes; n > 0 {
+		if n := shown[p] - max(maxNotes, limit[p]); n > 0 {
 			line("- %s: and %d more", p, n)
 		}
 	}

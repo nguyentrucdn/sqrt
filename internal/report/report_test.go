@@ -105,3 +105,15 @@ func TestJSON(t *testing.T) {
 	JSON(&b, model.ScanResult{})
 	has(t, b.String(), `"findings": []`, `"coverage": []`)
 }
+
+func TestTerminalLimitsProblems(t *testing.T) {
+	var cov []model.Coverage
+	for range 40 {
+		cov = append(cov, model.Coverage{Part: "dependencies", Status: model.Failed, Required: true, Detail: "no lock file: x"})
+	}
+	got := text(t, model.ScanResult{Rating: model.Low, Incomplete: true, Coverage: cov})
+	if n := strings.Count(got, "no lock file"); n != 10 {
+		t.Errorf("%d problems shown; want 10", n)
+	}
+	has(t, got, "dependencies: and 30 more")
+}
