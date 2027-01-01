@@ -27,14 +27,24 @@ func newPkg(kind, name, version string) pkg {
 
 // resolve lists a package and everything it installs, without installing it.
 // On error, the list still contains the package itself.
-func (c Check) resolve(ctx context.Context, t model.Target) ([]pkg, error) {
+func (c Check) resolve(ctx context.Context, t model.Target) (list []pkg, estimated bool, err error) {
 	self := newPkg(t.Kind, t.Name, t.Version)
+	list, err = c.lookUp(ctx, self)
+	if err == errNoList && t.Kind == "npm" {
+		list, err = c.estimate(ctx, self)
+		return list, true, err
+	}
+	return list, false, err
+}
+
+// lookUp asks deps.dev what a package installs.
+func (c Check) lookUp(ctx context.Context, self pkg) ([]pkg, error) {
 	list := []pkg{self}
-	u := c.DepsURL + "/v3/systems/" + t.Kind + "/packages/" + url.QueryEscape(self.name) +
-		"/versions/" + url.PathEscape(t.Version) + ":dependencies"
+	u := c.DepsURL + "/v3/systems/" + self.kind + "/packages/" + url.QueryEscape(self.name) +
+		"/versions/" + url.PathEscape(self.version) + ":dependencies"
 	b, err := c.Guard.Get(ctx, u, maxList)
 	if errors.Is(err, guard.ErrNotFound) {
-		return list, errors.New("dependency list not available yet")
+		return list, errNoList
 	}
 	if err != nil {
 		return list, err
@@ -51,7 +61,7 @@ func (c Check) resolve(ctx context.Context, t model.Target) ([]pkg, error) {
 	for _, n := range g.Nodes {
 		// Packages bundled inside another are named "parent>version>name".
 		name := n.VersionKey.Name[strings.LastIndex(n.VersionKey.Name, ">")+1:]
-		if p := newPkg(t.Kind, name, n.VersionKey.Version); !slices.Contains(list, p) {
+		if p := newPkg(self.kind, name, n.VersionKey.Version); !slices.Contains(list, p) {
 			list = append(list, p)
 		}
 	}

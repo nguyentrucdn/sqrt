@@ -36,6 +36,7 @@ type Check struct {
 	Guard   *guard.Guard
 	DepsURL string
 	KEVURL  string
+	NPMURL  string
 }
 
 // New returns a check that uses the public services.
@@ -45,6 +46,7 @@ func New(r Runner, g *guard.Guard) Check {
 		Guard:   g,
 		DepsURL: "https://api.deps.dev",
 		KEVURL:  "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+		NPMURL:  "https://registry.npmjs.org",
 	}
 }
 
@@ -81,7 +83,7 @@ func failed(err error) []model.Coverage {
 
 // checkPackage checks a published package, which rarely includes a lock file.
 func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string) ([]model.Finding, []model.Coverage) {
-	packages, resolveErr := c.resolve(ctx, s.Target)
+	packages, estimated, resolveErr := c.resolve(ctx, s.Target)
 	// The package's own copies of its dependencies are what really gets installed.
 	v := takeInventory(s.Root)
 	for p := range v.installed {
@@ -110,6 +112,9 @@ func (c Check) checkPackage(ctx context.Context, s *model.Snapshot, work string)
 	detail := fmt.Sprintf("%d packages checked", len(packages))
 	if len(packages) == 1 {
 		detail = "1 package checked"
+	}
+	if estimated {
+		detail += "; exact versions were estimated"
 	}
 	return got.findings, []model.Coverage{{Part: part, Required: true, Status: model.Completed, Detail: detail}}
 }
