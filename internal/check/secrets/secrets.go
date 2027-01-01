@@ -234,6 +234,9 @@ func finding(r result, mode model.Mode) model.Finding {
 		f.Severity = model.Medium
 		f.Why = "A leaked key puts its owner at risk first, and could let someone tamper with this app."
 		f.Fix = "Tell the app's maintainers privately."
+		if r.RuleID == "generic-api-key" { // a guess from a name such as "token"
+			f.Severity = model.Low
+		}
 	case r.RuleID == "generic-api-key":
 		f.Severity = model.Medium
 	}
