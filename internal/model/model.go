@@ -1,0 +1,123 @@
+// Package model holds the data shared by every part of the scanner.
+package model
+
+// Level is a severity or an overall rating.
+type Level string
+
+const (
+	Low      Level = "LOW"
+	Medium   Level = "MEDIUM"
+	High     Level = "HIGH"
+	Critical Level = "CRITICAL"
+)
+
+// Rank orders levels from lowest to highest. Unknown levels rank 0.
+func (l Level) Rank() int {
+	switch l {
+	case Low:
+		return 1
+	case Medium:
+		return 2
+	case High:
+		return 3
+	case Critical:
+		return 4
+	}
+	return 0
+}
+
+// Confidence says how a finding was established.
+type Confidence string
+
+const (
+	Confirmed   Confidence = "CONFIRMED"
+	Likely      Confidence = "LIKELY"
+	AISuspected Confidence = "AI_SUSPECTED"
+)
+
+// Status says whether a part of the scan ran.
+type Status string
+
+const (
+	Completed Status = "completed"
+	Skipped   Status = "skipped"
+	Failed    Status = "failed"
+)
+
+// Mode is why the user is scanning: their own app, or one they may use.
+type Mode string
+
+const (
+	Own Mode = "own"
+	Vet Mode = "vet"
+)
+
+// SchemaVersion is the version of the JSON result format.
+const SchemaVersion = "1.0"
+
+// Target is what the user asked to scan.
+type Target struct {
+	Raw     string `json:"raw"`
+	Kind    string `json:"kind"` // folder, github, npm or pypi
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+}
+
+// Snapshot is the fetched target. Nothing may write to Root.
+type Snapshot struct {
+	Root    string       `json:"root"`
+	Target  Target       `json:"target"`
+	Notes   []string     `json:"notes,omitempty"` // content that was not fetched or unpacked
+	Cleanup func() error `json:"-"`               // never nil
+}
+
+// Location points at a place in the target.
+type Location struct {
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+}
+
+// Finding is a possible problem.
+type Finding struct {
+	ID             string     `json:"id"`
+	Class          string     `json:"class"` // class ID in docs/roadmap.md
+	Title          string     `json:"title"`
+	Evidence       string     `json:"evidence"`
+	Why            string     `json:"why"`
+	Fix            string     `json:"fix"`
+	Producer       string     `json:"producer"`
+	Severity       Level      `json:"severity"`
+	Confidence     Confidence `json:"confidence"`
+	Location       Location   `json:"location"`
+	KnownExploited bool       `json:"known_exploited"`
+	Malicious      bool       `json:"malicious"`
+}
+
+// Coverage records what a part of the scan did or could not do.
+type Coverage struct {
+	Part     string `json:"part"`
+	Status   Status `json:"status"`
+	Required bool   `json:"required"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// ScanResult is the one result format every report reads.
+type ScanResult struct {
+	SchemaVersion string            `json:"schema_version"`
+	Target        Target            `json:"target"`
+	Mode          Mode              `json:"mode"`
+	Findings      []Finding         `json:"findings"`
+	Coverage      []Coverage        `json:"coverage"`
+	Rating        Level             `json:"rating"`
+	Incomplete    bool              `json:"incomplete"`
+	Ignored       int               `json:"ignored"`
+	Tools         map[string]string `json:"tools"`
+}
+
+// Sink receives results. Parts can add to it but never remove from it.
+type Sink interface {
+	AddFinding(Finding)
+	AddCoverage(Coverage)
+	AddIgnored(n int)
+}

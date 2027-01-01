@@ -152,6 +152,10 @@ Dependencies are checked against known-vulnerable and known-malicious lists. The
 
 **Finding dependencies.** Published packages rarely include a lock file, so the resolved list comes from Google's deps.dev service, without installing anything. A project with no lock file is reported as not checked.
 
+**Nothing is clean by silence.** The program lists every dependency file it recognises, then confirms that the engine read each one and that lock files contain the direct npm dependencies. Anything else is reported as INCOMPLETE. Installed copies in `node_modules` are checked too, including those bundled inside npm packages.
+
+**The engine is kept from acting for the target.** It may not contact servers named by the target, build the target, find other programs, or follow requirements files outside the target when vetting.
+
 **Package matches source**
 - Find the source commit from signed provenance, otherwise from a matching version tag.
 - Identical files pass. Files that run at install time but are absent from source are high risk.

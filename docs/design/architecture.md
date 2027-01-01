@@ -168,6 +168,8 @@ internal/core/       stages, rating, attack paths
 internal/model/      shared data and schema
 internal/guard/      network, limits, consent, redaction
 internal/source/     folder, github, npm, pypi
+internal/manifest/   recognises dependency files
+internal/engine/     pinned engines, install and run
 internal/check/      engine adapters and built-in checks
 internal/ai/         investigator, evidence check, providers
 internal/probe/      access test
