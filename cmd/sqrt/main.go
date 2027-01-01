@@ -19,11 +19,13 @@ import (
 	"sqrt/internal/ai"
 	"sqrt/internal/check/agentfiles"
 	"sqrt/internal/check/code"
+	"sqrt/internal/check/dbrules"
 	"sqrt/internal/check/deps"
 	"sqrt/internal/check/install"
 	"sqrt/internal/check/pipelines"
 	"sqrt/internal/check/secrets"
 	"sqrt/internal/check/sourcematch"
+	"sqrt/internal/check/steer"
 	"sqrt/internal/core"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
@@ -121,6 +123,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			"install behaviour": install.Check{},
 			"AI tool files":     agentfiles.Check{},
 			"package source":    sourcematch.New(g),
+			"database rules":    dbrules.Check{},
+			"text for AI tools": steer.Check{},
 		},
 		code:    func(packs []string) core.Check { return code.Check{Engine: m, Packs: packs} },
 		guard:   g,
