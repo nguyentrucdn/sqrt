@@ -39,6 +39,7 @@ var allowedHosts = []string{
 	"objects.githubusercontent.com",
 	"api.deps.dev",
 	"www.cisa.gov",
+	"osv-vulnerabilities.storage.googleapis.com",
 }
 
 // Guard fetches URLs from a fixed list of hosts.
@@ -50,6 +51,9 @@ type Guard struct {
 
 // New returns a guard for the public services the scanner uses.
 func New() *Guard { return newGuard(false, allowedHosts) }
+
+// Offline returns a guard that allows nothing.
+func Offline() *Guard { return newGuard(false, nil) }
 
 func newGuard(local bool, hosts []string) *Guard {
 	g := &Guard{hosts: map[string]bool{}, local: local}

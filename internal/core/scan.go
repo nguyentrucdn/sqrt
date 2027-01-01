@@ -45,6 +45,7 @@ type sink struct{ r *model.ScanResult }
 
 func (s sink) AddFinding(f model.Finding) {
 	f.Evidence = shortLinks(f.Evidence)
+	f.Experimental = !slices.Contains(model.CoreClasses, f.Class)
 	s.r.Findings = append(s.r.Findings, f)
 }
 

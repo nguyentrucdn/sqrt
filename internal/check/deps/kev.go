@@ -34,7 +34,7 @@ func (c Check) markExploited(ctx context.Context, findings []model.Finding) mode
 }
 
 func (c Check) exploited(ctx context.Context) (map[string]bool, error) {
-	b, err := c.Guard.Get(ctx, c.KEVURL, maxList)
+	b, err := c.exploitedList(ctx)
 	if err != nil {
 		return nil, err
 	}

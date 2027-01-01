@@ -149,3 +149,14 @@ func TestReviewerCanOnlyAddSuspicions(t *testing.T) {
 		t.Errorf("%+v", r.Coverage)
 	}
 }
+
+func TestExperimentalClassesAreMarked(t *testing.T) {
+	r := scan(nil, map[string]Check{"a": checkFunc(func(out model.Sink) error {
+		out.AddFinding(model.Finding{ID: "1", Class: "B1", Experimental: true})
+		out.AddFinding(model.Finding{ID: "2", Class: "H1"})
+		return nil
+	})})
+	if r.Findings[0].Experimental || !r.Findings[1].Experimental {
+		t.Errorf("%+v", r.Findings)
+	}
+}

@@ -16,6 +16,7 @@ import (
 
 	"sqrt/internal/ai"
 	"sqrt/internal/ai/provider"
+	"sqrt/internal/check/deps"
 	"sqrt/internal/check/place"
 	"sqrt/internal/core"
 	"sqrt/internal/guard"
@@ -103,6 +104,8 @@ func (a app) setupAI(ctx context.Context, args []string, stdout io.Writer) error
 	var s aiSettings
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	var offline bool
+	fs.BoolVar(&offline, "offline", false, "")
 	fs.StringVar(&service, "ai", "", "")
 	fs.StringVar(&s.Model, "model", "", "")
 	fs.StringVar(&s.KeyEnv, "key-env", "", "")
@@ -112,8 +115,15 @@ func (a app) setupAI(ctx context.Context, args []string, stdout io.Writer) error
 		return usageError(err.Error())
 	}
 	switch {
+	case offline && service == "" && fs.NArg() == 0:
+		fmt.Fprintln(stdout, "Downloading lists of known flaws from osv.dev and cisa.gov (about 320 MB).")
+		if err := a.data.Update(ctx, a.guard, deps.New(nil, a.guard), "https://osv-vulnerabilities.storage.googleapis.com", func(s string) { fmt.Fprintln(stdout, s) }); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, "Ready. Scan with --offline, and repeat this every week.")
+		return nil
 	case fs.NArg() > 0 || service == "":
-		return usageError("use: sqrt setup, or sqrt setup --ai SERVICE")
+		return usageError("use: sqrt setup, sqrt setup --offline, or sqrt setup --ai SERVICE")
 	case s.KeyEnv != "" && !envName.MatchString(s.KeyEnv): // it may be the key itself, so it is not repeated
 		return usageError("--key-env takes the name of an environment variable, not the key")
 	case service == "off":
@@ -234,6 +244,9 @@ func (a app) service(ctx context.Context, o options, s *model.Snapshot, mode mod
 	client, err := guard.AI(set.Address)
 	if err != nil {
 		return r, "", err
+	}
+	if o.offline && !set.stays(client) {
+		return r, "not done: " + set.Model + " needs the internet", nil
 	}
 	cred, err := set.credential()
 	if err != nil {

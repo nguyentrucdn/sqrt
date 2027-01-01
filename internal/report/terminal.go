@@ -80,6 +80,9 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		if f.KnownExploited {
 			tags = append(tags, "KNOWN EXPLOITED")
 		}
+		if f.Experimental {
+			tags = append(tags, "EXPERIMENTAL")
+		}
 		line("  %s", strings.Join(tags, " · "))
 		if where := places(g); where != "" {
 			line("  Where: %s", where)

@@ -58,7 +58,7 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
 <h2>Findings</h2>
 {{range .Groups}}<article class="item">
 <h3>{{clean .First.Title}}</h3>
-<p class="tags"><strong class="{{lower .First.Severity}}">{{.First.Severity}}</strong> · {{words .First.Confidence}}{{if .First.KnownExploited}} · KNOWN EXPLOITED{{end}}{{if .First.Malicious}} · KNOWN MALICIOUS{{end}} · {{clean .First.Producer}}{{if .First.Class}} · class {{clean .First.Class}}{{end}}</p>
+<p class="tags"><strong class="{{lower .First.Severity}}">{{.First.Severity}}</strong> · {{words .First.Confidence}}{{if .First.KnownExploited}} · KNOWN EXPLOITED{{end}}{{if .First.Malicious}} · KNOWN MALICIOUS{{end}}{{if .First.Experimental}} · EXPERIMENTAL{{end}} · {{clean .First.Producer}}{{if .First.Class}} · class {{clean .First.Class}}{{end}}</p>
 <dl>
 {{if .First.Location.File}}<dt>Where</dt><dd><code>{{where .First.Location}}</code></dd>{{end}}
 <dt>Found</dt><dd>{{if .AI}}<code>{{clean .First.Evidence}}</code>{{else}}{{clean .First.Evidence}}{{end}}</dd>
@@ -75,7 +75,7 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
 </section>
 {{if .Notes}}<details><summary>Notes on what was checked</summary><ul class="plain">{{range .Notes}}<li>{{clean .Part}}: {{clean .Detail}}</li>{{end}}</ul></details>{{end}}
 <footer>
-<p>CONFIRMED means the reported fact was seen directly. LIKELY means a rule matched, but the surrounding code could change the result. AI SUSPECTED means an AI drew this conclusion from a quote that was checked. A result without findings does not prove that nothing is wrong.</p>
+<p>CONFIRMED means the reported fact was seen directly. LIKELY means a rule matched, but the surrounding code could change the result. AI SUSPECTED means an AI drew this conclusion from a quote that was checked. EXPERIMENTAL marks kinds of problems that we have not tested well yet. A result without findings does not prove that nothing is wrong.</p>
 <p>{{range .ToolNames}}{{clean .}} {{clean (index $.Tools .)}}; {{end}}report format {{.SchemaVersion}}</p>
 </footer>
 </main>

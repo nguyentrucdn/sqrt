@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"sqrt/internal/check/deps"
 	"sqrt/internal/core"
 	"sqrt/internal/model"
 	"sqrt/internal/source"
@@ -143,5 +144,18 @@ func TestPacksForAI(t *testing.T) {
 	os.WriteFile(filepath.Join(out, "pack", "playbooks", "mine.md"), []byte("broken"), 0o644)
 	if code, o, _ := aiApp(t, file, "", false, "scan", dir, "--pack", filepath.Join(out, "pack")); code != 0 || !strings.Contains(o, "mine.md") {
 		t.Errorf("a faulty pack is named and the scan goes on: %d %s", code, o)
+	}
+}
+
+func TestOfflineNeedsDataAndAFolder(t *testing.T) {
+	var o, e bytes.Buffer
+	ran := false
+	a := app{sources: source.Default(), data: deps.Data{Dir: t.TempDir()}, checks: map[string]core.Check{"online": fakeCheck{status: model.Failed}},
+		offline: func() map[string]core.Check { ran = true; return map[string]core.Check{"online": nil} }}
+	if code := a.run(context.Background(), []string{"scan", t.TempDir(), "--offline"}, &o, &e); code != 2 || !strings.Contains(e.String(), "sqrt setup --offline") || ran {
+		t.Errorf("%d %s", code, e.String())
+	}
+	if code := a.run(context.Background(), []string{"scan", "npm:express", "--offline"}, &o, &e); code != 2 || !strings.Contains(e.String(), "only for a folder") {
+		t.Errorf("%d %s", code, e.String())
 	}
 }

@@ -1,0 +1,21 @@
+# npm
+lodash chalk react axios express commander debug tslib uuid semver moment react-dom fs-extra glob yargs 
+minimist async request bluebird underscore webpack typescript eslint prettier jest mocha rxjs dotenv 
+classnames prop-types inquirer colors ws body-parser cors mkdirp rimraf ms qs cheerio jquery vue redux next 
+postcss autoprefixer sass core-js zod dayjs date-fns nodemon concurrently husky cross-env ora execa got 
+node-fetch form-data mime ajv joi yup jsonwebtoken bcryptjs passport mongoose mongodb pg mysql2 redis ioredis 
+sequelize knex socket.io graphql esbuild rollup vite terser acorn esprima escodegen immer immutable ramda 
+nanoid validator helmet morgan multer winston pino handlebars ejs pug marked js-yaml xml2js sharp puppeteer 
+jsdom
+electron discord.js web3 ethers next-auth nuxt angular svelte tailwindcss bootstrap babel-loader css-loader style-loader html-webpack-plugin ts-node tsx esbuild-loader playwright cypress storybook lerna turbo prisma typeorm drizzle-orm openai langchain firebase aws-sdk stripe twilio nodemailer crypto-js bignumber.js chokidar debug cross-spawn signale event-stream ua-parser-js node-ipc
+# pypi
+requests urllib3 certifi idna charset-normalizer six python-dateutil pytz pyyaml numpy pandas click flask 
+jinja2 markupsafe werkzeug itsdangerous django sqlalchemy pydantic fastapi starlette uvicorn httpx httpcore 
+anyio sniffio h11 attrs packaging setuptools wheel pip virtualenv pytest pluggy iniconfig tomli coverage tox 
+black isort flake8 mypy pylint rich pygments colorama tqdm typing-extensions importlib-metadata zipp 
+cryptography cffi pycparser pyjwt oauthlib requests-oauthlib boto3 botocore s3transfer jmespath awscli 
+google-auth google-api-core protobuf grpcio cachetools pyasn1 rsa psycopg2-binary pymysql redis celery kombu 
+billiard gunicorn gevent greenlet lxml beautifulsoup4 soupsieve html5lib scrapy selenium pillow matplotlib 
+scipy scikit-learn joblib networkx sympy jsonschema referencing tabulate docutils sphinx markdown psutil 
+paramiko aiohttp multidict yarl
+tensorflow torch torchvision transformers openai anthropic langchain litellm streamlit gradio opencv-python python-dotenv pycryptodome web3 discord.py python-telegram-bot elasticsearch pymongo kafka-python python-jose passlib bcrypt django-rest-framework djangorestframework flask-cors flask-sqlalchemy alembic marshmallow

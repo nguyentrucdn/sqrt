@@ -25,6 +25,7 @@ import (
 	"sqrt/internal/check/install"
 	"sqrt/internal/check/pipelines"
 	"sqrt/internal/check/secrets"
+	"sqrt/internal/check/signals"
 	"sqrt/internal/check/sourcematch"
 	"sqrt/internal/check/steer"
 	"sqrt/internal/core"
@@ -42,6 +43,7 @@ const usage = `Usage:
   sqrt scan <target> [options]   check an app
   sqrt access <folder> --url URL test whether users of your running app can see each other's data
   sqrt setup                     install the scanning engines
+  sqrt setup --offline           download lists of known flaws (about 320 MB), to scan without internet
   sqrt setup --ai SERVICE        let an AI review code too (optional)
   sqrt version                   show the version
 
@@ -57,6 +59,7 @@ Options:
   --format FORMAT          text, json, html (for a browser) or sarif (for GitHub code scanning)
   --output FILE            write the report to a file
   --pack FOLDER            also use the rules and playbooks in FOLDER (can be repeated)
+  --offline                do not use the internet. Only for folders, after sqrt setup --offline
   --ai on|off              use or skip AI review (default: on once set up, after asking)
   --ai-tokens N            limit for AI review in one scan (default: 300000)
 
@@ -104,6 +107,8 @@ type app struct {
 	stdin   io.Reader
 	talks   bool   // a person can answer questions
 	aiFile  string // AI settings; empty for none
+	data    deps.Data
+	offline func() map[string]core.Check // checks that replace those which need the internet
 }
 
 func main() {
@@ -125,6 +130,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return exitFailed
 	}
 	g := guard.New()
+	data := deps.Data{Dir: filepath.Join(cache, "sqrt", "offline")}
 	m := engine.Manager{Dir: filepath.Join(cache, "sqrt", "engines"), Guard: g}
 	a := app{
 		sources: source.Default(),
@@ -135,6 +141,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			"install behaviour": install.Check{},
 			"AI tool files":     agentfiles.Check{},
 			"package source":    sourcematch.New(g),
+			"release signals":   signals.New(g),
 			"database rules":    dbrules.Check{},
 			"text for AI tools": steer.Check{},
 		},
@@ -144,6 +151,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		stdin:   os.Stdin,
 		talks:   isTerminal(os.Stdin) && isTerminal(os.Stderr),
 		aiFile:  filepath.Join(conf, "sqrt", "ai.json"),
+		data:    data,
+		offline: func() map[string]core.Check {
+			local := m
+			local.Env = data.Env()
+			return map[string]core.Check{"dependencies": deps.New(local, g).WithData(data), "package source": nil, "release signals": nil}
+		},
 	}
 	return a.run(ctx, args, stdout, stderr)
 }
@@ -191,6 +204,7 @@ type options struct {
 	target, mode, failOn, format, output, ai, url string
 
 	refresh, writes bool
+	offline         bool
 	tokens          int
 	packs           []string
 }
@@ -207,6 +221,7 @@ func parse(command string, args []string) (options, error) {
 		fs.BoolVar(&o.writes, "allow-writes", false, "")
 	} else {
 		fs.StringVar(&o.mode, "mode", "", "")
+		fs.BoolVar(&o.offline, "offline", false, "")
 	}
 	fs.StringVar(&o.failOn, "fail-on", "high", "")
 	fs.StringVar(&o.format, "format", "text", "")
@@ -257,7 +272,17 @@ func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return exitFailed, err
 	}
-	s, err := src.Acquire(ctx, o.target, a.guard)
+	g := a.guard
+	if o.offline {
+		if _, ok := src.(source.Folder); !ok {
+			return exitFailed, usageError("--offline works only for a folder on this computer")
+		}
+		if _, err := a.data.Age(); err != nil {
+			return exitFailed, err
+		}
+		g = guard.Offline()
+	}
+	s, err := src.Acquire(ctx, o.target, g)
 	if err != nil {
 		return exitFailed, err
 	}
@@ -268,6 +293,13 @@ func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	checks := map[string]core.Check{}
 	maps.Copy(checks, a.checks)
+	if o.offline {
+		for name, c := range a.offline() {
+			if checks[name] = c; c == nil {
+				delete(checks, name)
+			}
+		}
+	}
 	if a.code != nil {
 		checks["code flaws"] = a.code(o.packs)
 	}

@@ -76,7 +76,7 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d", key, seen[key]))
 		results = append(results, object{"ruleId": id, "ruleIndex": at, "level": level, "message": object{"text": lines(text)},
 			"locations": []object{{"physicalLocation": where}}, "partialFingerprints": object{"sqrt/v1": hex.EncodeToString(sum[:16])},
-			"properties": object{"confidence": f.Confidence, "severity": f.Severity, "producer": Clean(f.Producer)}})
+			"properties": object{"confidence": f.Confidence, "severity": f.Severity, "producer": Clean(f.Producer), "experimental": f.Experimental}})
 	}
 	notes := []object{}
 	for _, c := range r.Coverage {

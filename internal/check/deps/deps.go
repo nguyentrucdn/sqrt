@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
@@ -37,6 +38,7 @@ type Check struct {
 	DepsURL string
 	KEVURL  string
 	NPMURL  string
+	Offline *Data // use data on this computer instead of the services
 }
 
 // New returns a check that uses the public services.
@@ -67,6 +69,9 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	}
 	for _, cov := range coverage {
 		out.AddCoverage(cov)
+	}
+	if c.Offline != nil {
+		out.AddCoverage(c.Offline.coverage(time.Now()))
 	}
 	if len(findings) > 0 {
 		out.AddCoverage(c.markExploited(ctx, findings))
@@ -299,6 +304,9 @@ func (c Check) scan(ctx context.Context, work, root string, strict bool, target 
 	args := []string{"scan", "source", "--format", "json", "--output-file", output, "--all-packages",
 		"--no-resolve",          // a pom.xml can name servers to contact
 		"--no-call-analysis=go", // this would build the target
+	}
+	if c.Offline != nil {
+		args = append(args, "--offline-vulnerabilities")
 	}
 	if strict {
 		empty := filepath.Join(dir, "empty.toml")

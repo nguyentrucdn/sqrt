@@ -92,7 +92,12 @@ type Finding struct {
 	Location       Location   `json:"location"`
 	KnownExploited bool       `json:"known_exploited"`
 	Malicious      bool       `json:"malicious"`
+	// Experimental is set by the core: this class has not passed the tests for a core class yet.
+	Experimental bool `json:"experimental,omitempty"`
 }
+
+// CoreClasses are the classes in docs/roadmap.md with a tested vulnerable and fixed sample.
+var CoreClasses = []string{"A1", "A2", "A3", "A9", "A10", "B1", "B2", "B3", "B5", "B6", "B7", "D1", "E1", "E2", "E3", "E5", "F1", "F2", "F3", "I4", "L1", "L2"}
 
 // Fact is something observed, without a judgement. Path rules join facts and findings.
 type Fact struct {
