@@ -244,8 +244,11 @@ func (c Check) source(ctx context.Context, o origin, t model.Target) (src tree, 
 			Tree      []struct{ Path, Type, SHA string }
 		}
 		err := c.get(ctx, c.APIURL+"/repos/"+o.repo+"/git/trees/"+urlEscape(x.ref)+"?recursive=1", &list)
-		if errors.Is(err, guard.ErrNotFound) {
+		if errors.Is(err, guard.ErrNotFound) || err != nil && strings.HasSuffix(err.Error(), "status 422") { // no such commit
 			continue
+		}
+		if err != nil && (strings.HasSuffix(err.Error(), "status 403") || strings.HasSuffix(err.Error(), "status 429")) {
+			return src, "", "", errors.New("GitHub's hourly limit for anonymous use is reached, so try again later")
 		}
 		if err != nil {
 			return src, "", "", err

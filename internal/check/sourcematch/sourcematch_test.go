@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -50,6 +51,10 @@ func run(t *testing.T, kind string, pkg, web map[string]string) *sink {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := web[r.URL.EscapedPath()]
+		if code, err := strconv.Atoi(body); ok && err == nil {
+			w.WriteHeader(code)
+			return
+		}
 		if !ok {
 			w.WriteHeader(404)
 		}
@@ -130,6 +135,8 @@ func TestNotCompared(t *testing.T) {
 		"does not name a source on GitHub": {"/x/1.0.0": `{"repository":"https://gitlab.com/o/r"}`},
 		"no matching release tag":          {"/x/1.0.0": `{"repository":"o/r"}`},
 		"none of its files":                {"/x/1.0.0": `{"repository":"o/r"}`, trees + "1.0.0": listing(map[string]string{"z": "z"})},
+		"no matching release tag or":       {"/x/1.0.0": `{"repository":"o/r","gitHead":"` + commit + `"}`, trees + commit: "422"},
+		"hourly limit":                     {"/x/1.0.0": `{"repository":"o/r"}`, trees + "v1.0.0": "403"},
 		"too large":                        {"/x/1.0.0": `{"repository":"o/r"}`, trees + "1.0.0": `{"truncated":true,"tree":[]}`},
 	} {
 		out := run(t, "npm", pkg, web)

@@ -26,12 +26,12 @@
 
 ## Tasks
 
-- [ ] **1. Install behaviour (E2, L5).** `internal/check/install`. npm `preinstall`, `install`, `postinstall`, an implicit `binding.gyp` build, and the same in bundled packages. Python `setup.py`, `.pth` files with code, `sitecustomize.py`. Find the files a script runs. HIGH when a command downloads and runs something, decodes hidden code or reads keys, or when a file it runs is disguised. A file that cannot be found or read is named and makes the result INCOMPLETE.
-- [ ] **2. AI tool files (I4).** `internal/check/agentfiles`. Hooks, MCP servers, tasks that start when a folder opens, `initializeCommand`, redirected API addresses and switched-off approvals. In instruction files: invisible characters, orders to hide things from the user, and download-and-run commands. A settings file that cannot be parsed is named.
-- [ ] **3. Behaviour rules (L1, L2, L4, L5, E2).** Keys, wallets, browser data or the whole environment sent out; reading another program's memory; downloaded or decoded code that is run; writing to startup or AI tool files. JavaScript, TypeScript and Python.
-- [ ] **4. Package matches source (E3).** `internal/check/sourcematch`. HIGH when a file or script that runs at install is missing from the source, or differs from it. Built files are counted as "could not verify". Not a required check.
-- [ ] **5. All wheels.** Fetch every wheel of a PyPI release within a size limit, keeping only files that differ from those already unpacked. Name the rest.
-- [ ] **6. Prove it.** Imitations of ChainDrop (preinstall, planted `.claude` and `.vscode` files), a `.pth` start-up file, and a package that differs from its source. Scan popular npm and PyPI packages and examine every HIGH. Update the README, run every suite, commit.
+- [x] **1. Install behaviour (E2, L5).** `internal/check/install`. npm `preinstall`, `install`, `postinstall`, an implicit `binding.gyp` build, and the same in bundled packages. Python `setup.py`, `.pth` files with code, `sitecustomize.py`. Find the files a script runs. HIGH when a command downloads and runs something, decodes hidden code or reads keys, or when a file it runs is disguised. A file that cannot be found or read is named and makes the result INCOMPLETE.
+- [x] **2. AI tool files (I4).** `internal/check/agentfiles`. Hooks, MCP servers, tasks that start when a folder opens, `initializeCommand`, redirected API addresses and switched-off approvals. In instruction files: invisible characters, orders to hide things from the user, and download-and-run commands. A settings file that cannot be parsed is named.
+- [x] **3. Behaviour rules (L1, L2, L4, L5, E2).** Keys, wallets, browser data or the whole environment sent out; reading another program's memory; downloaded or decoded code that is run; writing to startup or AI tool files. JavaScript, TypeScript and Python.
+- [x] **4. Package matches source (E3).** `internal/check/sourcematch`. HIGH when a file or script that runs at install is missing from the source, or differs from it. Built files are counted as "could not verify". Not a required check.
+- [x] **5. All wheels.** Fetch every wheel of a PyPI release within a size limit, keeping only files that differ from those already unpacked. Name the rest.
+- [x] **6. Prove it.** Imitations of ChainDrop (preinstall, planted `.claude` and `.vscode` files), a `.pth` start-up file, and a package that differs from its source. Scan popular npm and PyPI packages and examine every HIGH. Update the README, run every suite, commit.
 
 ## Review focus
 

@@ -2,7 +2,7 @@
 
 An open-source security scanner. Use it to check **your own app**, or to check **an app before you use it**.
 
-> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, and common code flaws in JavaScript, TypeScript and Python. It does **not** yet check for missing access checks, harmful install scripts, or what an app does while running. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
+> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, and packages that differ from their public source. It does **not** yet check for missing access checks, or what an app does while running. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -43,6 +43,10 @@ No code is sent anywhere and there is no usage tracking. Package names and versi
 - deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one, so flaws found this way are marked LIKELY. For PyPI, it checks only the package itself and says **INCOMPLETE**.
 - Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed.
 - Minified files and installed packages (`node_modules`, `site-packages`) are not checked for code flaws. Very large files may take too long, and are then reported as **INCOMPLETE**.
+- "Differs from its source" works for npm and PyPI packages whose source is on GitHub. Built files often differ for good reasons, so they are counted but not judged. npm and PyPI verify the signed build record when a package is published; this tool relies on that and does not check the signature again. A match does not prove a package is harmless.
+- GitHub allows 60 anonymous requests an hour, which is enough for about 10 to 60 packages.
+- For a PyPI release with many wheels, up to 13 are read. The rest are named.
+- Signs of theft or hidden code can be avoided by a careful attacker, for example by splitting words or using another language.
 - Git history is searched for secrets only in your own app. Installed packages, lock files, images and fonts are not searched for secrets, and archives are not opened.
 - These are reported as **INCOMPLETE**: a project without a lock file, requirements without exact versions, dependencies from git, git submodules, and indirect Maven dependencies.
 - Unusual ways of listing dependencies may not be recognised. Examples are a custom file name, or code copied in without its package details.
