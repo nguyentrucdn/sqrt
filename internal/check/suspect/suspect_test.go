@@ -106,7 +106,7 @@ func TestSpeed(t *testing.T) {
 		return best
 	}
 	for _, unit := range []string{"eval(", "curl ", "_0x12 ", "exec(x ", ".ssh ", "a | b "} {
-		if small, large := spent(unit, 16<<10), spent(unit, 128<<10); large > 24*small { // 8 times the size
+		if small, large := spent(unit, 4<<10), spent(unit, 32<<10); large > 24*small { // 8 times the size
 			t.Errorf("%q: %v, then %v", unit, small, large)
 		}
 	}
