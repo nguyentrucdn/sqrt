@@ -55,7 +55,8 @@ var kinds = []kind{
 		`\.(docker/config\.json|kube/config|git-credentials|netrc|gnupg)\b|application_default_credentials`,
 		`\bwallet\.dat\b|exodus\.wallet|Local Extension Settings|\bLogin Data\b|\bkey[34]\.db\b`,
 		`JSON\.stringify\(\s*process\.env\s*[,)]`,
-		`\bdict\(\s*os\.environ\s*\)|json\.dumps\(\s*(dict\()?os\.environ`,
+		// A plain copy of the environment is how Python code starts other programs.
+		`(?i)(data|json|body|content|payload|files|params|post|put|send\w*|dumps|str|repr|encode\w*)\b[^\n]{0,60}\bdict\(\s*os\.environ\s*\)|json\.dumps\(\s*(dict\()?os\.environ`,
 	), nil},
 }
 

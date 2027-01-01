@@ -109,7 +109,7 @@ func TestFinding(t *testing.T) {
 	if !out.has(model.Completed, true, "2 JavaScript, TypeScript and Python files read") || len(out.coverage) != 1 {
 		t.Errorf("coverage = %+v", out.coverage)
 	}
-	for _, flag := range []string{"--x-ignore-semgrepignore-files", "--disable-nosem", "--no-git-ignore", "--no-exclude-minified-files", "--taint-intrafile"} {
+	for _, flag := range []string{"--x-ignore-semgrepignore-files", "--disable-nosem", "--no-git-ignore", "--no-exclude-minified-files", "--taint-intrafile", "--timeout"} {
 		if !slices.Contains(f.calls[0], flag) {
 			t.Errorf("missing %s", flag)
 		}

@@ -86,6 +86,9 @@
               ]
             },
             {
+              "pattern-not-inside": "$REQ.values()"
+            },
+            {
               "metavariable-regex": {
                 "metavariable": "$REQ",
                 "regex": "^(request|self\\.request|req|flask\\.request)$"

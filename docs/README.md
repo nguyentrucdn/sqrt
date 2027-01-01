@@ -7,6 +7,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [design/release-1.md](design/release-1.md) | What release 1 does and how it behaves (approved) |
 | [design/architecture.md](design/architecture.md) | How the parts fit together and how to extend them |
 | [roadmap.md](roadmap.md) | Every exploit class and the release that covers it |
+| [accuracy.md](accuracy.md) | What the checks find, miss and get wrong, as measured |
 | [plans/release-1.md](plans/release-1.md) | The seven milestones of release 1 |
 | [plans/milestone-1-first-scan.md](plans/milestone-1-first-scan.md) | Detailed build steps for the first milestone |
 | [plans/milestone-2-secrets-pipelines-code.md](plans/milestone-2-secrets-pipelines-code.md) | Detailed build steps for the second milestone |
@@ -14,6 +15,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-4-ai-investigator.md](plans/milestone-4-ai-investigator.md) | The fourth milestone |
 | [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
 | [plans/milestone-6-paths-and-reports.md](plans/milestone-6-paths-and-reports.md) | The sixth milestone |
+| [plans/milestone-7-accuracy-and-release.md](plans/milestone-7-accuracy-and-release.md) | The seventh milestone |
 
 **Research behind the design**
 

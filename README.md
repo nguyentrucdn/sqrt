@@ -40,7 +40,18 @@ Where findings can join into one attack, the report shows the steps, for example
 | MEDIUM | Worth a look. AI alone never rates higher than this |
 | LOW | Only minor findings, or none |
 
+**EXPERIMENTAL** marks a kind of problem outside the 22 core classes. Those checks have had less testing. How well the checks work, including what they miss, is in [docs/accuracy.md](docs/accuracy.md).
+
 Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, `1` at or above it, `2` failed or incomplete.
+
+## Scan without internet
+
+```
+./bin/sqrt setup --offline            # downloads lists of known flaws, about 320 MB; repeat every week
+./bin/sqrt scan ./my-app --offline
+```
+
+With `--offline`, sqrt contacts no other computer. An AI is used only if it runs on your own. The report shows the age of the lists. Only folders can be scanned this way.
 
 ## AI review (optional)
 
@@ -55,6 +66,7 @@ Fixed rules cannot understand what an app is for. An AI can, but it makes mistak
 - You agree once at setup, and once more for each of your own projects. In scripts, add `--ai on`.
 - The AI can only list, read and search files. Every finding must quote code that is really there, or it is dropped.
 - It stops at a token limit (`--ai-tokens`, default 300,000), and the report says what it did not get to.
+- Each suspicion gets a second look, in which the AI tries to prove it wrong. What it withdraws is named in the report.
 - "The AI found nothing" is never a pass. Code under review can contain text that misleads it.
 - A local model is private and free, but slower and weaker. Give it a context of 32,000 tokens or more.
 
@@ -89,7 +101,20 @@ The first run writes `sqrt-access.json`: the routes it found and a guess of who 
 
 There is no usage tracking, and no code is sent anywhere unless you set up AI review. Then parts of the code go to the service you chose, after keys and passwords are removed as far as they are recognised. Some may be missed. Files that normally hold secrets, such as `.env`, are never sent. If the search for secrets fails, your own code is not sent at all. Package names and versions go to [osv.dev](https://osv.dev) and [deps.dev](https://deps.dev). Your requests also reach npm, PyPI or GitHub when you scan something hosted there, and cisa.gov for the list of flaws used in real attacks.
 
+## Check a release file
+
+There is no release yet. When there is one, each file comes with a checksum and a signed record of how GitHub built it:
+
+```
+shasum -a 256 --ignore-missing -c checksums.txt
+gh attestation verify sqrt_VERSION_darwin_arm64.tar.gz --repo nguyentrucdn/sqrt
+```
+
+The signed record is the stronger check. Someone who could replace a file could also replace its checksum.
+
 ## Known limits
+
+- For npm and PyPI packages, the report also names unusual things about a release: it is very new, its publisher is new, its signed build record or the absence of an install script has changed, or its name is one letter away from a popular package. These are reasons to look, not proof.
 
 - deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one, so flaws found this way are marked LIKELY. For PyPI, it checks only the package itself and says **INCOMPLETE**.
 - Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed.

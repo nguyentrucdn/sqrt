@@ -411,6 +411,29 @@ var (
 	pythonFile  = regexp.MustCompile(`["']([^"'\n]+\.py)["']`)
 )
 
+// pip never runs what these tools are told, so file names there are not build code.
+var styleTools = regexp.MustCompile(`^\s*\[+\s*(tool\.(ruff|black|isort|mypy|pyright|pytest|coverage|pylint|flake8|codespell|typos|bandit|towncrier|ty)|dependency-groups)\b[^\]"']*\]+\s*(#.*)?$`)
+
+// buildSettings returns the parts of pyproject.toml that can name build code.
+func buildSettings(text string) string {
+	if strings.Contains(text, `"""`) || strings.Contains(text, "'''") {
+		return text // a long text could hold a false heading
+	}
+	var out []string
+	skip := false
+	for _, l := range strings.Split(text, "\n") {
+		if heading.MatchString(l) {
+			skip = styleTools.MatchString(l)
+		}
+		if !skip {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+var heading = regexp.MustCompile(`^\s*\[`)
+
 // backend reads build code that a package brings itself.
 func (c *scan) backend(rel string) {
 	text, ok := c.read(rel)
@@ -423,7 +446,7 @@ func (c *scan) backend(rel string) {
 			c.python(p, "run by pip, as named in "+rel)
 		}
 	}
-	for _, m := range pythonFile.FindAllStringSubmatch(text, -1) { // build hooks
+	for _, m := range pythonFile.FindAllStringSubmatch(buildSettings(text), -1) { // build hooks
 		try(path.Join(dir, m[1]))
 	}
 	if name := backendName.FindStringSubmatch(text); name != nil {

@@ -370,6 +370,7 @@ func (c Check) scan(ctx context.Context, root string, rules []string, strict boo
 		return r, err
 	}
 	args := []string{"scan", "--json", "--taint-intrafile", "--disable-nosem", "--no-git-ignore", "--max-target-bytes", "0",
+		"--timeout", "20", // seconds for each rule and file; the usual 5 is too short on a busy computer
 		"--verbose", "--no-exclude-minified-files", "--exclude", "node_modules", "--exclude", "site-packages"}
 	if strict {
 		args = append(args, "--x-ignore-semgrepignore-files")

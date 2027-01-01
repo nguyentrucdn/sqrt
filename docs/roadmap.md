@@ -1,6 +1,6 @@
 # Exploit inventory and detection roadmap
 
-Date: 2027-01-01. This is a plan: **nothing here is built yet.**
+Date: 2027-01-01. Release 1 is built. **Releases 2 to 5 are plans.** Measured results are in [accuracy.md](accuracy.md).
 
 Individual exploits cannot all be listed, because new ones appear daily. This inventory lists **76 classes** of weakness and malicious behaviour. Published flaws in dependencies are handled by updating the OSV and CISA data, not by editing this list.
 
