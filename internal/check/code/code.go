@@ -332,6 +332,9 @@ func (c Check) extra(root string) (dirs []string, err error) {
 		yml, _ := filepath.Glob(filepath.Join(dir, "*.yml"))
 		yaml, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
 		if len(yml)+len(yaml) == 0 {
+			if books, _ := filepath.Glob(filepath.Join(real, "playbooks", "*.md")); len(books) > 0 {
+				continue // only for AI review
+			}
 			return nil, fmt.Errorf("rule pack %s has no rules/*.yml files", p)
 		}
 		dirs = append(dirs, dir)

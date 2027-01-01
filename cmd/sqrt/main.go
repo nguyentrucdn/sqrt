@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"sqrt/internal/ai"
 	"sqrt/internal/check/agentfiles"
 	"sqrt/internal/check/code"
 	"sqrt/internal/check/deps"
@@ -36,6 +37,7 @@ const version = "0.1.0-dev"
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
   sqrt setup                     install the scanning engines
+  sqrt setup --ai SERVICE        let an AI review code too (optional)
   sqrt version                   show the version
 
 Targets:
@@ -49,7 +51,16 @@ Options:
   --fail-on LEVEL          exit with 1 at low, medium, high or critical (default: high)
   --format text|json       output format (default: text)
   --output FILE            write the report to a file
-  --pack FOLDER            also use the rules in FOLDER/rules/*.yml (can be repeated)
+  --pack FOLDER            also use the rules and playbooks in FOLDER (can be repeated)
+  --ai on|off              use or skip AI review (default: on once set up, after asking)
+  --ai-tokens N            limit for AI review in one scan (default: 300000)
+
+AI services, for setup:
+  --ai anthropic           Claude, with the key in ANTHROPIC_API_KEY
+  --ai ADDRESS             a service with OpenAI's format, such as http://localhost:11434/v1
+  --ai off                 forget the AI settings
+  --model NAME             the model to use (default for anthropic: claude-opus-5-6)
+  --key-env NAME           the environment variable that holds the key
 
 Exit codes: 0 below the --fail-on level, 1 at or above it, 2 failed or incomplete.
 `
@@ -60,7 +71,7 @@ When you scan, package names and versions are sent to:
   osv.dev      to look up known flaws
   deps.dev     to list a package's dependencies
   npm, PyPI or GitHub, when you scan something hosted there
-The list of flaws used in real attacks comes from cisa.gov. No code is sent anywhere.
+The list of flaws used in real attacks comes from cisa.gov. No code is sent anywhere, unless you set up AI review.
 
 `
 
@@ -76,6 +87,9 @@ type app struct {
 	code    func(packs []string) core.Check // the check that takes extra rule packs
 	guard   *guard.Guard
 	install func(context.Context, engine.Pin) error
+	stdin   io.Reader
+	talks   bool   // a person can answer questions
+	aiFile  string // AI settings; empty for none
 }
 
 func main() {
@@ -87,6 +101,11 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	cache, err := os.UserCacheDir()
+	if err != nil {
+		fmt.Fprintln(stderr, "sqrt:", err)
+		return exitFailed
+	}
+	conf, err := os.UserConfigDir()
 	if err != nil {
 		fmt.Fprintln(stderr, "sqrt:", err)
 		return exitFailed
@@ -106,6 +125,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		code:    func(packs []string) core.Check { return code.Check{Engine: m, Packs: packs} },
 		guard:   g,
 		install: m.Install,
+		stdin:   os.Stdin,
+		talks:   isTerminal(os.Stdin) && isTerminal(os.Stderr),
+		aiFile:  filepath.Join(conf, "sqrt", "ai.json"),
 	}
 	return a.run(ctx, args, stdout, stderr)
 }
@@ -119,9 +141,9 @@ func (a app) run(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	code := exitOK
 	switch command {
 	case "scan":
-		code, err = a.scan(ctx, args, stdout)
+		code, err = a.scan(ctx, args, stdout, stderr)
 	case "setup":
-		err = a.setup(ctx, stdout)
+		err = a.setup(ctx, args, stdout)
 	case "version", "--version":
 		fmt.Fprintln(stdout, "sqrt", version)
 	case "help", "--help", "-h":
@@ -148,8 +170,10 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 type options struct {
-	target, mode, failOn, format, output string
-	packs                                []string
+	target, mode, failOn, format, output, ai string
+
+	tokens int
+	packs  []string
 }
 
 func parseScan(args []string) (options, error) {
@@ -160,6 +184,8 @@ func parseScan(args []string) (options, error) {
 	fs.StringVar(&o.failOn, "fail-on", "high", "")
 	fs.StringVar(&o.format, "format", "text", "")
 	fs.StringVar(&o.output, "output", "", "")
+	fs.StringVar(&o.ai, "ai", "", "")
+	fs.IntVar(&o.tokens, "ai-tokens", ai.DefaultTokens, "")
 	fs.Func("pack", "", func(s string) error { o.packs = append(o.packs, s); return nil })
 	var targets []string
 	for len(args) > 0 { // flag stops at the first target, so continue after it
@@ -183,15 +209,19 @@ func parseScan(args []string) (options, error) {
 		{"mode", o.mode, []string{"", "own", "vet"}},
 		{"fail-on", o.failOn, []string{"low", "medium", "high", "critical"}},
 		{"format", o.format, []string{"text", "json"}},
+		{"ai", o.ai, []string{"", "on", "off"}},
 	} {
 		if !slices.Contains(c.allowed, c.value) {
 			return o, usageError(fmt.Sprintf("--%s cannot be %q", c.name, c.value))
 		}
 	}
+	if o.tokens < ai.MinTokens {
+		return o, usageError(fmt.Sprintf("--ai-tokens must be at least %d", ai.MinTokens))
+	}
 	return o, nil
 }
 
-func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code int, err error) {
+func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) (code int, err error) {
 	o, err := parseScan(args)
 	if err != nil {
 		return exitFailed, err
@@ -214,11 +244,18 @@ func (a app) scan(ctx context.Context, args []string, stdout io.Writer) (code in
 	if a.code != nil {
 		checks["code flaws"] = a.code(o.packs)
 	}
-	r := core.Scan(ctx, s, mode, checks)
+	reviewer, modelName, err := a.reviewer(ctx, o, s, mode, stderr)
+	if err != nil {
+		return exitFailed, err
+	}
+	r := core.Scan(ctx, s, mode, checks, reviewer)
 	if ctx.Err() != nil {
 		return exitFailed, errors.New("stopped")
 	}
 	r.Tools = map[string]string{"sqrt": version}
+	if modelName != "" {
+		r.Tools["AI model"] = modelName
+	}
 	if pins, err := engine.All(runtime.GOOS, runtime.GOARCH); err == nil {
 		for _, p := range pins {
 			r.Tools[p.Name] = p.Version
@@ -255,7 +292,10 @@ func exitCode(r model.ScanResult, failOn model.Level) int {
 	return exitOK
 }
 
-func (a app) setup(ctx context.Context, stdout io.Writer) error {
+func (a app) setup(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return a.setupAI(ctx, args, stdout)
+	}
 	pins, err := engine.All(runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err

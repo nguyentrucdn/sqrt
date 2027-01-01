@@ -463,3 +463,25 @@ func (r *Reader) Quote(name string, line int, quote string) (int, string, error)
 	}
 	return line, strings.Join(want, " "), nil
 }
+
+// Has reports whether a file with a matching name contains matching text. Either may be nil.
+func (v *View) Has(ctx context.Context, name, text *regexp.Regexp) (bool, error) {
+	for _, n := range v.names {
+		if ctx.Err() != nil {
+			return false, ctx.Err()
+		}
+		if name != nil && !name.MatchString(n) {
+			continue
+		}
+		if text == nil {
+			return true, nil
+		}
+		if b, err := v.raw(n); err == nil && text.Match(b) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Name returns the real path of a shown file name.
+func (r *Reader) Name(name string) string { return r.v.real[tidy(name)] }

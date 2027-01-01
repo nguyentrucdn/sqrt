@@ -120,3 +120,32 @@ func TestLinksNeverShowPasswords(t *testing.T) {
 		t.Errorf("%s", b)
 	}
 }
+
+type reviewFunc func(found []model.Finding, out model.Sink) error
+
+func (f reviewFunc) Review(_ context.Context, _ *model.Snapshot, _ model.Mode, found []model.Finding, _ []model.Coverage, out model.Sink) error {
+	return f(found, out)
+}
+
+func TestReviewerCanOnlyAddSuspicions(t *testing.T) {
+	checks := map[string]Check{"a": checkFunc(func(out model.Sink) error {
+		out.AddFinding(model.Finding{ID: "fixed", Severity: model.Low, Confidence: model.Confirmed})
+		return nil
+	})}
+	r := Scan(context.Background(), &model.Snapshot{}, model.Vet, checks, reviewFunc(func(found []model.Finding, out model.Sink) error {
+		found[0].ID = "changed"
+		out.AddFinding(model.Finding{ID: "ai", Severity: model.High, Confidence: model.Confirmed, Malicious: true, KnownExploited: true})
+		out.AddIgnored(5)
+		out.AddCoverage(model.Coverage{Part: "AI review", Status: model.Failed, Required: true})
+		panic("boom")
+	}))
+	if len(r.Findings) != 2 || r.Findings[0].ID != "ai" || r.Findings[1].ID != "fixed" || r.Rating != model.Medium || r.Incomplete || r.Ignored != 0 {
+		t.Errorf("%+v", r)
+	}
+	if f := r.Findings[0]; f.Confidence != model.AISuspected || f.Malicious || f.KnownExploited {
+		t.Errorf("%+v", f)
+	}
+	if len(r.Coverage) != 2 || !strings.Contains(r.Coverage[1].Detail, "boom") {
+		t.Errorf("%+v", r.Coverage)
+	}
+}
