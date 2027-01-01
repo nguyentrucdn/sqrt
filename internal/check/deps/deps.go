@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
 	"sqrt/internal/model"
@@ -288,7 +289,7 @@ func (c Check) scan(ctx context.Context, work, root string, strict bool, target 
 	case 128: // no packages found
 		return r, nil
 	default:
-		return scanned{}, fmt.Errorf("osv-scanner failed with exit code %d: %s", got.ExitCode, lastLine(got.Stderr))
+		return scanned{}, fmt.Errorf("osv-scanner failed with exit code %d: %s", got.ExitCode, place.LastLine(got.Stderr))
 	}
 	b, err := os.ReadFile(output)
 	if err != nil {
