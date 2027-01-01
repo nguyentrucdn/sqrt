@@ -121,7 +121,7 @@ Each part has one job and a defined input and output:
 
 The dashboard can later use the same result object.
 
-**Language: Go.** It has built-in protection against files escaping the scan folder, does not run dependency code during builds, and ships as one file. The engines are still separate downloads, about 254 MB on an Apple Silicon Mac. See `docs/research/language-comparison.md`. **Licence: Apache-2.0.**
+**Language: Go.** It has built-in protection against files escaping the scan folder, does not run dependency code during builds, and ships as one file. The engines are still separate downloads, about 254 MB on an Apple Silicon Mac. See `docs/research/language-comparison.md`. **Licence: MIT.**
 
 ## 7. Safe fetching
 

@@ -51,4 +51,4 @@ go vet ./... && go test -race ./...
 go test -tags live ./test -parallel 4     # uses real services
 ```
 
-Design and plans are in [docs](docs/README.md). Licence: [Apache-2.0](LICENSE).
+Design and plans are in [docs](docs/README.md). Licence: [MIT](LICENSE).
