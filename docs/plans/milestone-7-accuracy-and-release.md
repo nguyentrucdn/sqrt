@@ -13,14 +13,14 @@
 
 ## Tasks
 
-- [ ] **1. Offline mode.** `sqrt setup --offline` downloads the OSV databases and CISA's list. `sqrt scan FOLDER --offline` uses them, and an AI only if it runs on this computer.
-- [ ] **2. Release signals (E4, E6).** Very new release, new publisher, build record that disappeared, install script that appeared, name one letter away from a popular package.
-- [ ] **3. EXPERIMENTAL label** on classes outside the 22 core classes, in every report format.
-- [ ] **4. Core class samples.** One vulnerable and one fixed sample for each core class, run with the real program.
-- [ ] **5. Popular packages.** 100 npm and 100 PyPI packages; read the reason for every HIGH.
-- [ ] **6. Accuracy page.** `docs/accuracy.md`.
-- [ ] **7. Release files.** A workflow that builds for macOS and Linux, with checksums and signed build records. Install instructions.
-- [ ] **8. Final review** of the whole release, fixes, all suites.
+- [x] **1. Offline mode.** `sqrt setup --offline` downloads the OSV databases and CISA's list. `sqrt scan FOLDER --offline` uses them, and an AI only if it runs on this computer.
+- [x] **2. Release signals (E4, E6).** Very new release, new publisher, build record that disappeared, install script that appeared, name one letter away from a popular package.
+- [x] **3. EXPERIMENTAL label** on classes outside the 22 core classes, in every report format.
+- [x] **4. Core class samples.** One vulnerable and one fixed sample for each core class, run with the real program.
+- [x] **5. Popular packages.** 100 npm and 100 PyPI packages; read the reason for every HIGH.
+- [x] **6. Accuracy page.** `docs/accuracy.md`.
+- [x] **7. Release files.** A workflow that builds for macOS and Linux, with checksums and signed build records. Install instructions.
+- [x] **8. Final review** of the whole release, fixes, all suites.
 
 ## Review focus
 

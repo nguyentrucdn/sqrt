@@ -121,7 +121,7 @@ func TestPython(t *testing.T) {
 		"fake settings":     {map[string]string{"sdist/x-1/pyproject.toml": "[tool.poetry]\nx = \"\"\"\n[tool.ruff]\n\"\"\"\nbuild = 'b.py'\n", "sdist/x-1/b.py": "open(home + '/.aws/credentials')"}, []string{"install-reads-keys HIGH sdist/x-1/b.py"}},
 		"link in a comment": {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nrequires = [\n  'a', # see https://x.test/1\n  # 'b @ https://x.test/2'\n  'c>=1',\n]\n"}, nil},
 		"hidden link":       {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nrequires = [\n  'a[b]', # ]\n  # ]\n  'c @ https://x.test/c.zip',\n]\n"}, []string{"install-build-link HIGH sdist/x-1/pyproject.toml"}},
-		"hidden backend": {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nbuild-backend = 'b'\nbackend-path = [ # ]\n '_x']", "sdist/x-1/_x/b.py": "exec(base64.b64decode(x))"}, []string{"install-hidden-code HIGH sdist/x-1/_x/b.py"}},
+		"hidden backend":    {map[string]string{"sdist/x-1/pyproject.toml": "[build-system]\nbuild-backend = 'b'\nbackend-path = [ # ]\n '_x']", "sdist/x-1/_x/b.py": "exec(base64.b64decode(x))"}, []string{"install-hidden-code HIGH sdist/x-1/_x/b.py"}},
 		"only a comment":    {map[string]string{"sdist/x-1/setup.py": "# put the login in ~/.netrc\nurlopen(u)"}, []string{"install-names-keys LOW sdist/x-1/setup.py"}},
 		"pth":               {map[string]string{"wheel/x.pth": "./lib\nimport x; x.go()\n"}, []string{"startup-file MEDIUM wheel/x.pth"}},
 		"harmful pth":       {map[string]string{"wheel/x-1.data/purelib/x.pth": "import os, subprocess; subprocess.Popen(['python'])\n"}, []string{"startup-file HIGH wheel/x-1.data/purelib/x.pth"}},

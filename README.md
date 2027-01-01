@@ -51,7 +51,7 @@ Run `./bin/sqrt help` for options. Exit codes: `0` below the chosen risk level, 
 ./bin/sqrt scan ./my-app --offline
 ```
 
-With `--offline`, sqrt contacts no other computer. An AI is used only if it runs on your own. The report shows the age of the lists. Only folders can be scanned this way.
+With `--offline`, sqrt contacts no other computer. An AI is used only if it runs on your own. The report shows the age of the lists. If they are more than 30 days old, the scan counts as **INCOMPLETE**. Only folders can be scanned this way.
 
 ## AI review (optional)
 
@@ -66,7 +66,7 @@ Fixed rules cannot understand what an app is for. An AI can, but it makes mistak
 - You agree once at setup, and once more for each of your own projects. In scripts, add `--ai on`.
 - The AI can only list, read and search files. Every finding must quote code that is really there, or it is dropped.
 - It stops at a token limit (`--ai-tokens`, default 300,000), and the report says what it did not get to.
-- Each suspicion gets a second look, in which the AI tries to prove it wrong. What it withdraws is named in the report.
+- Each suspicion gets a second look, in which the AI tries to prove it wrong. To withdraw one, it must quote real code that proves it wrong, and every report names what was withdrawn.
 - "The AI found nothing" is never a pass. Code under review can contain text that misleads it.
 - A local model is private and free, but slower and weaker. Give it a context of 32,000 tokens or more.
 
@@ -114,7 +114,7 @@ The signed record is the stronger check. Someone who could replace a file could 
 
 ## Known limits
 
-- For npm and PyPI packages, the report also names unusual things about a release: it is very new, its publisher is new, its signed build record or the absence of an install script has changed, or its name is one letter away from a popular package. These are reasons to look, not proof.
+- For npm and PyPI packages, the report also names unusual things about a release: it is very new, its publisher is new, its signed build record is gone, an install script has appeared, or its name is one letter away from a popular package. These are reasons to look, not proof.
 
 - deps.dev often lacks very new releases. For npm, the scan then picks the newest known version that fits each dependency and says that versions were estimated. npm may install a newer one, so flaws found this way are marked LIKELY. For PyPI, it checks only the package itself and says **INCOMPLETE**.
 - Code rules cover SQL, command and code injection, unsafe deserialization, file paths and server-side requests, within one file at a time. Input that passes through another file is missed.
