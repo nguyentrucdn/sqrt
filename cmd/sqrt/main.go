@@ -16,10 +16,13 @@ import (
 	"strings"
 	"syscall"
 
+	"sqrt/internal/check/agentfiles"
 	"sqrt/internal/check/code"
 	"sqrt/internal/check/deps"
+	"sqrt/internal/check/install"
 	"sqrt/internal/check/pipelines"
 	"sqrt/internal/check/secrets"
+	"sqrt/internal/check/sourcematch"
 	"sqrt/internal/core"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
@@ -93,9 +96,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	a := app{
 		sources: source.Default(),
 		checks: map[string]core.Check{
-			"dependencies":    deps.New(m, g),
-			"secrets":         secrets.New(m),
-			"build pipelines": pipelines.Check{Engine: m},
+			"dependencies":      deps.New(m, g),
+			"secrets":           secrets.New(m),
+			"build pipelines":   pipelines.Check{Engine: m},
+			"install behaviour": install.Check{},
+			"AI tool files":     agentfiles.Check{},
+			"package source":    sourcematch.New(g),
 		},
 		code:    func(packs []string) core.Check { return code.Check{Engine: m, Packs: packs} },
 		guard:   g,

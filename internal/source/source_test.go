@@ -251,7 +251,7 @@ func TestPyPI(t *testing.T) {
 		if read(t, s.Root, "sdist/x-1.0/setup.py") != "sdist" || read(t, s.Root, "wheel/x/a.py") != "wheel" {
 			t.Error("wrong contents")
 		}
-		if !slices.Equal(s.Notes, []string{"not inspected: x-1.0-cp313-linux.whl"}) {
+		if len(s.Notes) != 0 || read(t, s.Root, "wheel-2/x/native.py") != "n" {
 			t.Errorf("notes = %q", s.Notes)
 		}
 		cleanup(t, s)
@@ -369,4 +369,33 @@ func TestHidesContent(t *testing.T) {
 			t.Errorf("HidesContent(%q) = %v", note, !want)
 		}
 	}
+}
+
+// Each computer installs the wheel made for it, so all of them matter.
+func TestPyPIReadsEveryWheel(t *testing.T) {
+	f := newFake(t)
+	file := func(name string, size int64, b []byte) map[string]any {
+		f.routes["/"+name] = b
+		sum := sha256.Sum256(b)
+		return map[string]any{"packagetype": "bdist_wheel", "filename": name, "url": f.URL + "/" + name, "size": size, "digests": map[string]string{"sha256": hex.EncodeToString(sum[:])}}
+	}
+	f.json("/pypi/x/json", map[string]any{"info": map[string]string{"version": "1.0"}, "urls": []any{
+		file("x-1.0-cp313-linux.whl", 5, zipped(t, entry{name: "x/a.py", body: "a"}, entry{name: "evil.pth", body: "import os"})),
+		file("x-1.0-py3-none-any.whl", 5, zipped(t, entry{name: "x/a.py", body: "a"})),
+		file("x-1.0-cp313-win.whl", 1<<40, nil),
+	}})
+	s, err := PyPI{f.URL}.Acquire(context.Background(), "pypi:x", f.Guard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, s.Root, "wheel/x/a.py") != "a" || read(t, s.Root, "wheel-2/evil.pth") != "import os" {
+		t.Error("wrong contents")
+	}
+	if _, err := os.Stat(filepath.Join(s.Root, "wheel-2/x/a.py")); err == nil {
+		t.Error("a file that is the same in both wheels was kept twice")
+	}
+	if !slices.Equal(s.Notes, []string{"not inspected: x-1.0-cp313-win.whl"}) {
+		t.Errorf("notes = %q", s.Notes)
+	}
+	cleanup(t, s)
 }

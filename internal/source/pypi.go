@@ -1,13 +1,17 @@
 package source
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sqrt/internal/guard"
@@ -23,6 +27,7 @@ type pypiFile struct {
 	PackageType string `json:"packagetype"`
 	Filename    string
 	URL         string
+	Size        int64
 	Digests     struct{ SHA256 string }
 }
 
@@ -50,7 +55,7 @@ func (p PyPI) Acquire(ctx context.Context, ref string, g *guard.Guard) (*model.S
 	if !versionPattern.MatchString(meta.Info.Version) {
 		return nil, fmt.Errorf("the registry returned an invalid version for %s", ref)
 	}
-	sdist, wheel, skipped := choose(meta.URLs)
+	sdist, wheel, others, skipped := choose(meta.URLs)
 	if sdist == nil && wheel == nil {
 		return nil, fmt.Errorf("%s has no files this tool can open", ref)
 	}
@@ -70,12 +75,53 @@ func (p PyPI) Acquire(ctx context.Context, ref string, g *guard.Guard) (*model.S
 			}
 			notes = append(notes, more...)
 		}
+		for i, f := range others {
+			dir := filepath.Join(root, fmt.Sprintf("wheel-%d", i+2))
+			more, err := f.fetch(ctx, g, dir)
+			if err != nil {
+				return nil, err
+			}
+			notes = append(notes, more...)
+			if err := dropSame(dir, filepath.Join(root, "wheel")); err != nil {
+				return nil, err
+			}
+		}
 		return notes, nil
 	})
 }
 
-// choose picks the source archive and one wheel, preferring a pure Python wheel.
-func choose(files []pypiFile) (sdist, wheel *pypiFile, skipped []string) {
+const (
+	maxWheels     = 12       // besides the first one
+	maxWheelBytes = 60 << 20 // for these together
+)
+
+// dropSame deletes files from dir that are identical in first.
+func dropSame(dir, first string) error {
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		other, err := os.Lstat(filepath.Join(first, rel))
+		info, err2 := d.Info()
+		if err != nil || err2 != nil || !other.Mode().IsRegular() || other.Size() != info.Size() {
+			return nil
+		}
+		a, err1 := os.ReadFile(p)
+		b, err2 := os.ReadFile(filepath.Join(first, rel))
+		if err1 != nil || err2 != nil || !bytes.Equal(a, b) {
+			return nil
+		}
+		return os.Remove(p)
+	})
+}
+
+// choose picks the source archive and a main wheel, preferring a pure Python one.
+// It adds as many other wheels as the limits allow, smallest first.
+func choose(files []pypiFile) (sdist, wheel *pypiFile, others []*pypiFile, skipped []string) {
 	pure := func(f *pypiFile) bool { return strings.HasSuffix(f.Filename, "-none-any.whl") }
 	for i := range files {
 		f := &files[i]
@@ -87,12 +133,27 @@ func choose(files []pypiFile) (sdist, wheel *pypiFile, skipped []string) {
 			wheel = f
 		}
 	}
+	var wheels []*pypiFile
 	for i := range files {
-		if f := &files[i]; f != sdist && f != wheel {
+		if f := &files[i]; f == sdist || f == wheel {
+			continue
+		} else if f.PackageType == "bdist_wheel" {
+			wheels = append(wheels, f)
+		} else {
 			skipped = append(skipped, "not inspected: "+f.Filename)
 		}
 	}
-	return sdist, wheel, skipped
+	slices.SortStableFunc(wheels, func(a, b *pypiFile) int { return cmp.Compare(a.Size, b.Size) })
+	left := int64(maxWheelBytes)
+	for _, f := range wheels {
+		if left -= f.Size; left < 0 || len(others) == maxWheels {
+			left = 0
+			skipped = append(skipped, "not inspected: "+f.Filename)
+			continue
+		}
+		others = append(others, f)
+	}
+	return sdist, wheel, others, skipped
 }
 
 func (f *pypiFile) fetch(ctx context.Context, g *guard.Guard, dest string) (notes []string, err error) {
