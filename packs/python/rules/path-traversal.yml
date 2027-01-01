@@ -12,7 +12,11 @@
         "class": "B6",
         "title": "Web input chooses a file path",
         "why": "Someone could read or change files outside the intended folder.",
-        "fix": "Keep only the file name, or check that the final path stays inside one folder."
+        "fix": "Keep only the file name, or check that the final path stays inside one folder.",
+        "needs": [
+          "\\b(request|req)\\b|(?ms)^[ \\t]*@.{0,300}?\\.\\s*(\\\\\\n\\s*)?(get|post|put|patch|delete|route|api_route|websocket)\\b",
+          "\\b(open|send_file|FileResponse|remove|unlink|listdir|rmtree|copy|Path)\\b"
+        ]
       },
       "pattern-sources": [
         {

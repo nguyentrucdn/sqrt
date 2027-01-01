@@ -1,0 +1,69 @@
+{
+  "rules": [
+    {
+      "id": "js-changes-startup",
+      "languages": [
+        "javascript",
+        "typescript"
+      ],
+      "severity": "WARNING",
+      "message": "Changes files that run by themselves later",
+      "metadata": {
+        "class": "L4",
+        "title": "Changes files that run by themselves later",
+        "why": "Code placed there runs again after a restart, or in your other projects.",
+        "fix": "Check what it writes, and that you asked for it.",
+        "needs": [
+          "\\.(bashrc|zshrc|zprofile|bash_profile|profile)\\b|LaunchAgents|LaunchDaemons|/etc/(cron|rc\\.local|profile)|systemd/(user|system)|CurrentVersion|\\.claude/|\\.cursor/|\\.vscode/|\\.git/hooks|\\.github/workflows"
+        ]
+      },
+      "mode": "taint",
+      "pattern-sources": [
+        {
+          "pattern": "\"=~/\\.(bashrc|zshrc|zprofile|bash_profile|profile)$|LaunchAgents|LaunchDaemons|\\/etc\\/(cron|rc\\.local|profile)|systemd\\/(user|system)|CurrentVersion\\\\+Run|\\.claude\\/|\\.cursor\\/|\\.vscode\\/tasks\\.json|\\.git\\/hooks|\\.github\\/workflows/\""
+        }
+      ],
+      "pattern-sinks": [
+        {
+          "patterns": [
+            {
+              "pattern": "$F.$M($P, ...)"
+            },
+            {
+              "metavariable-regex": {
+                "metavariable": "$M",
+                "regex": "^(writeFile|appendFile|copyFile|symlink)(Sync)?$|^createWriteStream$"
+              }
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        },
+        {
+          "patterns": [
+            {
+              "pattern-either": [
+                {
+                  "pattern": "writeFileSync($P, ...)"
+                },
+                {
+                  "pattern": "appendFileSync($P, ...)"
+                },
+                {
+                  "pattern": "writeFile($P, ...)"
+                },
+                {
+                  "pattern": "appendFile($P, ...)"
+                }
+              ]
+            },
+            {
+              "focus-metavariable": "$P"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

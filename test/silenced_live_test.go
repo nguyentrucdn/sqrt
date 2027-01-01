@@ -122,7 +122,7 @@ func TestSkippedFilesAreNotSilent(t *testing.T) {
 		"a.cfg": "%PDF-1.4\nt = '" + madeUpKey + "'\n", "gitleaks.toml": "t = '" + madeUpKey + "'\n",
 		"jquery-3.1.1.min.js": "t = '" + madeUpKey + "'\n", "requirements.txt": "git+https://me:" + madeUpKey + "@github.com/a/b.git@v1\n",
 		"b.js": "a: { break a }\napp.get('/', (req, res) => { eval(req.query.x) })\n", "ok.js": "1\n",
-		"run": "#!/usr/bin/env node\neval(1)\n",
+		"run": "#!/usr/bin/env node\napp.get('/', (req, res) => { eval(req.query.x) })\n",
 	})
 	r, code := scan(t, dir, "--mode", "vet")
 	for _, file := range []string{"a.cfg", "gitleaks.toml", "jquery-3.1.1.min.js", "requirements.txt"} {
@@ -134,7 +134,7 @@ func TestSkippedFilesAreNotSilent(t *testing.T) {
 	if strings.Contains(all, madeUpKey) {
 		t.Error("the result holds the key")
 	}
-	if !strings.Contains(all, "jumps to labels: b.js") || !strings.Contains(all, "could not read run") || !r.Incomplete || code == 0 {
+	if !at(r, "B3", "b.js") || !at(r, "B3", "run") || code != 1 {
 		t.Errorf("exit %d, %+v", code, r.Coverage)
 	}
 }

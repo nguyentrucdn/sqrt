@@ -21,12 +21,12 @@ import (
 	"sqrt/internal/check/place"
 	"sqrt/internal/engine"
 	"sqrt/internal/model"
-	"sqrt/packs"
 )
 
 const (
-	part       = "code flaws"
-	ignoreFile = ".semgrepignore"
+	part           = "code flaws"
+	ignoreFile     = ".semgrepignore"
+	minifiedReason = "always_skipped"
 )
 
 // Runner runs an engine. engine.Manager is the real one.
@@ -48,7 +48,8 @@ type location struct {
 type result struct {
 	CheckID string `json:"check_id"`
 	location
-	Extra struct {
+	copied bool // found in our copy of the file
+	Extra  struct {
 		Message, Severity string
 		Ignored           bool `json:"is_ignored"`
 		Metadata          struct{ Class, Title, Why, Fix string }
@@ -102,15 +103,29 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		return err
 	}
 	defer os.RemoveAll(work)
-	rules, err := c.rules(work, s.Root)
+	extra, err := c.extra(s.Root)
 	if err != nil {
 		fail(err)
 		return nil
 	}
+	// A Python package holds most files twice, in its wheel and its source archive.
+	twice := s.Target.Kind == "pypi"
+	if twice { // report the installed copy, which is the wheel's
+		slices.SortStableFunc(v.files, func(a, b string) int { return -strings.Compare(a[:min(5, len(a))], b[:min(5, len(b))]) })
+	}
+	ours, err := narrow(work, s.Root, v.files, twice)
+	if err != nil {
+		return err
+	}
+	rules := append([]string{ours}, extra...)
 	all, err := c.scan(ctx, s.Root, rules, true)
 	if err != nil {
 		fail(err)
 		return nil
+	}
+
+	if files := unreadable(all, v.files); len(files) > 0 {
+		c.recheck(ctx, s.Root, work, extra, files, &all)
 	}
 
 	var shown map[string]bool // nil shows everything
@@ -120,6 +135,11 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 			for _, r := range visible.Results {
 				shown[key(r)] = true
 			}
+			for _, r := range all.Results {
+				if r.copied && !visible.hiddenBy(r.Path) {
+					shown[key(r)] = true
+				}
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -127,6 +147,9 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	for _, r := range all.Results {
 		if id(r) == labelRule {
 			labels = append(labels, path.Clean(r.Path))
+			continue
+		}
+		if id(r) == readRule {
 			continue
 		}
 		k := key(r)
@@ -186,7 +209,7 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	} else {
 		minified := map[string]bool{}
 		for _, s := range all.Paths.Skipped {
-			minified[path.Clean(s.Path)] = s.Reason == "always_skipped"
+			minified[path.Clean(s.Path)] = s.Reason == minifiedReason
 		}
 		var small, other []string
 		for _, p := range unread {
@@ -217,7 +240,10 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 // or "continue label", without a message. This rule finds those files.
 const (
 	labelRule = "sqrt-label-jump"
-	limits    = `{"rules": [{"id": "sqrt-label-jump", "languages": ["javascript", "typescript"], "severity": "INFO", "message": "jump to a label",
+	// This rule finds nothing. With it, the engine opens and lists every Python file.
+	readRule  = "sqrt-read-python"
+	everyFile = `{"rules": [{"id": "sqrt-read-python", "languages": ["python"], "severity": "INFO", "message": "-", "pattern": "sqrt_matches_nothing(...)"},
+		{"id": "sqrt-label-jump", "languages": ["javascript", "typescript"], "severity": "INFO", "message": "jump to a label",
 		"pattern-either": [{"pattern": "break $L;"}, {"pattern": "continue $L;"}]}]}`
 )
 
@@ -288,20 +314,8 @@ func list(root string) (inventory, error) {
 	return v, err
 }
 
-// rules returns the rule folders to use. Packs never come from the target.
-func (c Check) rules(work, root string) ([]string, error) {
-	if err := os.CopyFS(work, packs.Builtin); err != nil {
-		return nil, err
-	}
-	dirs, err := filepath.Glob(filepath.Join(work, "*", "rules"))
-	if err != nil {
-		return nil, err
-	}
-	own := filepath.Join(work, "limits")
-	if err := errors.Join(os.Mkdir(own, 0o700), os.WriteFile(filepath.Join(own, "limits.yml"), []byte(limits), 0o600)); err != nil {
-		return nil, err
-	}
-	dirs = append(dirs, own)
+// extra returns the rule folders the user chose. Packs never come from the target.
+func (c Check) extra(root string) (dirs []string, err error) {
 	for _, p := range c.Packs {
 		real, err := filepath.Abs(p)
 		if err == nil {
@@ -377,9 +391,13 @@ func finding(r result) model.Finding {
 		if t.Kind != "source" {
 			continue
 		}
-		f.Evidence = fmt.Sprintf("input enters on line %d and is used on line %d", t.Location.Start.Line, r.Start.Line)
-		if t.Location.Start.Line == r.Start.Line {
-			f.Evidence = fmt.Sprintf("input is used directly on line %d", r.Start.Line)
+		switch first := t.Location.Start.Line; {
+		case !strings.HasPrefix(m.Class, "B"): // not about outside input
+			f.Evidence = fmt.Sprintf("starts on line %d and ends on line %d", first, r.Start.Line)
+		case first == r.Start.Line:
+			f.Evidence = fmt.Sprintf("input is used directly on line %d", first)
+		default:
+			f.Evidence = fmt.Sprintf("input enters on line %d and is used on line %d", first, r.Start.Line)
 		}
 		break
 	}

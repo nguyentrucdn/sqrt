@@ -24,7 +24,10 @@ func TestRulesAreComplete(t *testing.T) {
 		var file struct {
 			Rules []struct {
 				ID       string
-				Metadata struct{ Class, Title, Why, Fix string }
+				Metadata struct {
+					Class, Title, Why, Fix string
+					Needs                  []string
+				}
 			}
 		}
 		if err := json.Unmarshal(b, &file); err != nil || len(file.Rules) != 1 {
@@ -41,6 +44,15 @@ func TestRulesAreComplete(t *testing.T) {
 				t.Errorf("%s needs one %s sample in %s", r.ID, kind, dir)
 			} else if b, _ := os.ReadFile(m[0]); strings.Contains(string(b), " finds") != (kind == "vulnerable") {
 				t.Errorf("%s: only the vulnerable sample marks lines with \"finds\"", m[0])
+			} else if kind == "vulnerable" {
+				if len(r.Metadata.Needs) == 0 {
+					t.Errorf("%s does not say which words it needs", r.ID)
+				}
+				for _, n := range r.Metadata.Needs {
+					if !regexp.MustCompile(n).Match(b) {
+						t.Errorf("%s would skip its own sample: %s", r.ID, n)
+					}
+				}
 			}
 		}
 	}

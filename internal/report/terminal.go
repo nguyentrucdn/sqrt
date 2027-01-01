@@ -13,7 +13,7 @@ import (
 )
 
 // notTested lists the parts of release 1 that do not exist yet.
-const notTested = "install scripts, runtime behaviour"
+const notTested = "runtime behaviour"
 
 const (
 	maxNotes    = 3  // shown for each part
