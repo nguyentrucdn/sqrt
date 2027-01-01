@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- macOS and Linux, arm64 and amd64. `go.mod` says `module sqrt` and `go 1.27`. Apache-2.0.
+- macOS and Linux, arm64 and amd64. `go.mod` says `module sqrt` and `go 1.27`. MIT licence.
 - No third-party Go modules in this milestone.
 - Never run target code. Never call `npm`, `pip` or any package manager.
 - Only `internal/guard` may import `net/http` or dial, except in `_test.go` files.
