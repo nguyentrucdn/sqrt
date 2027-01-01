@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"sqrt/internal/model"
 	"sqrt/internal/report"
 	"sqrt/internal/source"
+	"sqrt/packs"
 )
 
 const version = "0.1.0-dev"
@@ -52,7 +54,7 @@ Targets:
 Options:
   --mode own|vet           your own app, or one you may use (default: own for folders, vet for the rest)
   --fail-on LEVEL          exit with 1 at low, medium, high or critical (default: high)
-  --format text|json       output format (default: text)
+  --format FORMAT          text, json, html (for a browser) or sarif (for GitHub code scanning)
   --output FILE            write the report to a file
   --pack FOLDER            also use the rules and playbooks in FOLDER (can be repeated)
   --ai on|off              use or skip AI review (default: on once set up, after asking)
@@ -233,7 +235,7 @@ func parse(command string, args []string) (options, error) {
 	}{
 		{"mode", o.mode, []string{"", "own", "vet"}},
 		{"fail-on", o.failOn, []string{"low", "medium", "high", "critical"}},
-		{"format", o.format, []string{"text", "json"}},
+		{"format", o.format, []string{"text", "json", "html", "sarif"}},
 		{"ai", o.ai, []string{"", "on", "off"}},
 	} {
 		if !slices.Contains(c.allowed, c.value) {
@@ -277,7 +279,18 @@ func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if ctx.Err() != nil {
 		return exitFailed, errors.New("stopped")
 	}
+	rules, err := core.PathRules(packs.Builtin, outside(s.Root, o.packs))
+	if err != nil { // a faulty pack must not take our own rules away
+		r.Coverage = append(r.Coverage, model.Coverage{Part: "attack paths", Status: model.Skipped, Detail: err.Error()})
+		if rules, err = core.PathRules(packs.Builtin, nil); err != nil {
+			return exitFailed, err
+		}
+	}
+	core.Connect(&r, rules)
 	r.Tools = map[string]string{"sqrt": version}
+	for _, p := range o.packs {
+		r.Tools["pack "+filepath.Base(filepath.Clean(p))] = packVersion(p)
+	}
 	if modelName != "" {
 		r.Tools["AI model"] = modelName
 	}
@@ -292,10 +305,23 @@ func (a app) scan(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return exitCode(r, model.Level(strings.ToUpper(o.failOn))), nil
 }
 
+// outside drops packs that belong to the target. The code check reports those.
+func outside(root string, dirs []string) []string {
+	return slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return inside(root, d) })
+}
+
+func packVersion(dir string) string {
+	var p struct{ Version string }
+	if b, err := os.ReadFile(filepath.Join(dir, "pack.json")); err != nil || json.Unmarshal(b, &p) != nil || p.Version == "" {
+		return "without a version"
+	}
+	return p.Version
+}
+
 func write(r model.ScanResult, o options, stdout io.Writer) error {
-	render := report.Terminal
-	if o.format == "json" {
-		render = report.JSON
+	render := map[string]func(io.Writer, model.ScanResult) error{"json": report.JSON, "html": report.HTML, "sarif": report.SARIF}[o.format]
+	if render == nil {
+		render = report.Terminal
 	}
 	if o.output == "" {
 		return render(stdout, r)

@@ -58,6 +58,17 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("No issues found in the checks completed")
 	}
 
+	for _, p := range r.Paths {
+		tag := ""
+		if p.Confidence == model.AISuspected {
+			tag = " (a step is only suspected by AI)"
+		}
+		line("\nPossible attack%s: %s", tag, p.Title)
+		for i, s := range p.Steps {
+			line("  %d. %s", i+1, s.Text)
+		}
+	}
+
 	for _, g := range group(r.Findings) {
 		f := g[0]
 		mark := "✗"
@@ -90,12 +101,16 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		line("%d findings hidden by this project's settings", r.Ignored)
 	}
 	writeCoverage(line, r.Coverage)
-	if r.Target.Kind == "running app" {
-		line("Only access to these routes was tested. Run sqrt scan to check the code")
-	} else {
-		line("Not tested: %s", notTested)
-	}
+	line("%s", limits(r))
 	return b.Flush()
+}
+
+// limits says what this kind of run never covers.
+func limits(r model.ScanResult) string {
+	if r.Target.Kind == "running app" {
+		return "Only access to these routes was tested. Run sqrt scan to check the code"
+	}
+	return "Not tested: " + notTested
 }
 
 const maxPlaces = 3 // shown for each group of findings

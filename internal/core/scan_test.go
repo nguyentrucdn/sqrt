@@ -33,7 +33,7 @@ func TestScanKeepsGoingAfterAFailedCheck(t *testing.T) {
 			return nil
 		}),
 	})
-	if len(r.Findings) != 1 || r.Rating != model.High || !r.Incomplete || r.Ignored != 2 || r.SchemaVersion != "1.0" {
+	if len(r.Findings) != 1 || r.Rating != model.High || !r.Incomplete || r.Ignored != 2 || r.SchemaVersion != "1.1" {
 		t.Errorf("result = %+v", r)
 	}
 	want := []model.Coverage{

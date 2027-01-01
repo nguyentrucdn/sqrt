@@ -161,7 +161,11 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 			out.AddIgnored(1)
 			continue
 		}
-		out.AddFinding(finding(r))
+		f := finding(r)
+		if len(extra) > 0 && !ourRules()[f.ID] {
+			f.Producer = "opengrep, with a rule from an added pack"
+		}
+		out.AddFinding(f)
 	}
 
 	// The engine may leave files out without an error, so compare with our own list.
@@ -336,6 +340,17 @@ func (c Check) extra(root string) (dirs []string, err error) {
 				continue // only for AI review
 			}
 			return nil, fmt.Errorf("rule pack %s has no rules/*.yml files", p)
+		}
+		for _, f := range append(yml, yaml...) {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				return nil, fmt.Errorf("rule pack: %w", err)
+			}
+			for _, m := range ruleID.FindAllSubmatch(b, -1) {
+				if ourRules()[string(m[1])] { // its findings would look like ours
+					return nil, fmt.Errorf("rule pack %s uses the ID of one of our rules: %s", p, m[1])
+				}
+			}
 		}
 		dirs = append(dirs, dir)
 	}

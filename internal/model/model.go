@@ -53,7 +53,7 @@ const (
 )
 
 // SchemaVersion is the version of the JSON result format.
-const SchemaVersion = "1.0"
+const SchemaVersion = "1.1"
 
 // Target is what the user asked to scan.
 type Target struct {
@@ -94,6 +94,32 @@ type Finding struct {
 	Malicious      bool       `json:"malicious"`
 }
 
+// Fact is something observed, without a judgement. Path rules join facts and findings.
+type Fact struct {
+	Kind     string   `json:"kind"`
+	Detail   string   `json:"detail,omitempty"`
+	Producer string   `json:"producer"`
+	Location Location `json:"location"`
+}
+
+// Path is a way in which findings and facts can join into one attack.
+type Path struct {
+	ID         string     `json:"id"`
+	Title      string     `json:"title"`
+	Confidence Confidence `json:"confidence"` // that of the weakest step
+	Critical   bool       `json:"critical,omitempty"`
+	Pack       string     `json:"pack,omitempty"` // empty for ours
+	Steps      []Step     `json:"steps"`
+}
+
+// Step is one part of a path.
+type Step struct {
+	Text       string     `json:"text"`
+	From       string     `json:"from"` // the finding's ID, or fact:KIND
+	Confidence Confidence `json:"confidence"`
+	Location   Location   `json:"location"`
+}
+
 // Coverage records what a part of the scan did or could not do.
 type Coverage struct {
 	Part     string `json:"part"`
@@ -108,6 +134,8 @@ type ScanResult struct {
 	Target        Target            `json:"target"`
 	Mode          Mode              `json:"mode"`
 	Findings      []Finding         `json:"findings"`
+	Facts         []Fact            `json:"facts,omitempty"`
+	Paths         []Path            `json:"paths,omitempty"`
 	Coverage      []Coverage        `json:"coverage"`
 	Rating        Level             `json:"rating"`
 	Incomplete    bool              `json:"incomplete"`
@@ -124,6 +152,9 @@ type Sink interface {
 	AddCoverage(Coverage)
 	AddIgnored(n int)
 }
+
+// Facter is a sink that also takes facts.
+type Facter interface{ AddFact(Fact) }
 
 // Hider is a sink that also remembers places which must not leave this computer.
 type Hider interface{ AddHidden(Location) }

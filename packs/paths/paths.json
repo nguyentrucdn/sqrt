@@ -1,0 +1,60 @@
+[
+  {
+    "id": "theft-at-install",
+    "title": "Installing this can send your keys to someone else",
+    "effect": "theft-at-install",
+    "steps": [
+      {"any": ["fact:runs-at-install"], "say": "installing it runs {file}"},
+      {"any": ["install-reads-keys", "js-steals-keys", "py-steals-keys", "js-reads-memory", "py-reads-memory"], "same": "file", "say": "which reads your keys or passwords"},
+      {"any": ["js-steals-keys", "py-steals-keys", "fact:uses-network"], "same": "file", "say": "and can send them out"}
+    ]
+  },
+  {
+    "id": "takeover-at-install",
+    "title": "Installing this lets someone else choose what runs on your computer",
+    "steps": [
+      {"any": ["fact:runs-at-install"], "say": "installing it runs {file}"},
+      {"any": ["install-download-and-run", "js-runs-download", "py-runs-download"], "same": "file", "say": "which downloads a program and starts it"}
+    ]
+  },
+  {
+    "id": "disguised-at-install",
+    "title": "Installing this runs code that is not in its public source and is hard to read",
+    "steps": [
+      {"any": ["source-install-file", "source-install-script"], "say": "{file} is not in the public source, and runs at install"},
+      {"any": ["install-hidden-code", "install-unreadable-code", "js-runs-hidden-code", "py-runs-hidden-code"], "same": "file", "say": "its code is disguised"}
+    ]
+  },
+  {
+    "id": "workflow-takeover",
+    "title": "A stranger may be able to run code with this repository's rights",
+    "steps": [
+      {"any": ["dangerous-triggers"], "say": "anyone can start {file} with a pull request or comment"},
+      {"any": ["template-injection", "excessive-permissions", "secrets-inherit", "overprovisioned-secrets", "github-env"], "same": "file", "say": "it uses their text in a command, or has more rights than it needs"}
+    ]
+  },
+  {
+    "id": "workflow-poisoning",
+    "title": "A stranger may be able to change what this repository publishes",
+    "steps": [
+      {"any": ["dangerous-triggers"], "say": "anyone can start {file} with a pull request or comment"},
+      {"any": ["cache-poisoning"], "say": "a cache they can fill is used by {file}, which builds or publishes"}
+    ]
+  },
+  {
+    "id": "theft-by-opening",
+    "title": "Opening this folder in an editor or AI tool can expose your keys",
+    "steps": [
+      {"any": ["ai-download-and-run", "ai-hidden-code"], "say": "{file} starts a command by itself"},
+      {"any": ["ai-reads-keys"], "same": "file", "say": "which reads your keys"}
+    ]
+  },
+  {
+    "id": "open-injection",
+    "title": "Someone without an account may be able to run commands or read the database",
+    "steps": [
+      {"any": ["access-without-login", "ai-access:A3"], "say": "{file} answers without a login"},
+      {"any": ["js-command-injection", "py-command-injection", "js-sql-injection", "py-sql-injection", "js-code-injection", "py-code-injection", "js-unsafe-deserialization", "py-unsafe-deserialization"], "same": "file", "say": "and puts what they send into a command, query or program"}
+    ]
+  }
+]

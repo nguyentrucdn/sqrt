@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{clean .Name}}: {{.Rating}} risk</title>
+<style>
+:root { color-scheme: light dark; --bg: #fbfaf7; --panel: #fff; --ink: #1c1d1f; --soft: #5d6066; --line: #dedbd3; --critical: #8f1239; --high: #b3391b; --medium: #8a5a00; --low: #3c6157; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --bg: #16171a; --panel: #1f2125; --ink: #ecebe7; --soft: #a5a8ae; --line: #373a40; --critical: #ff8fab; --high: #ff9d7f; --medium: #eac065; --low: #93c7b8; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+main { max-width: 54rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { font-size: 1.1rem; font-weight: 500; margin: 0 0 .4rem; color: var(--soft); overflow-wrap: anywhere; }
+h2 { font-size: 1.2rem; margin: 2.75rem 0 .8rem; }
+h3 { font-size: 1.02rem; margin: 0; overflow-wrap: anywhere; }
+p { margin: .45rem 0; }
+.rating { font-size: clamp(2rem, 7vw, 3.1rem); line-height: 1.1; font-weight: 700; margin: 0; letter-spacing: -.02em; }
+.lead { font-size: 1.12rem; max-width: 40rem; }
+.critical { color: var(--critical); } .high { color: var(--high); } .medium { color: var(--medium); } .low { color: var(--low); }
+.counts { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; padding: 0; margin: 1.3rem 0 0; list-style: none; color: var(--soft); }
+.counts b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.item { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.15rem; margin: 0 0 .8rem; }
+.tags { font-size: .82rem; color: var(--soft); margin: .15rem 0 .6rem; }
+.tags strong { font-weight: 650; }
+code { font: .87em/1.5 var(--mono); overflow-wrap: anywhere; }
+dl { margin: 0; display: grid; grid-template-columns: 5.5rem 1fr; gap: .3rem .9rem; }
+dt { color: var(--soft); } dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+details { margin-top: .6rem; } summary { cursor: pointer; color: var(--soft); }
+ol.steps { margin: .3rem 0 0; padding-left: 1.3rem; } ol.steps li { margin: .35rem 0; }
+ul.plain { padding-left: 1.15rem; margin: .4rem 0; } ul.plain li { margin: .25rem 0; overflow-wrap: anywhere; }
+footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--soft); font-size: .88rem; }
+@media (max-width: 34rem) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: .5rem; } }
+@media print { body { background: #fff; } .item { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>{{clean .Name}}{{if eq .Mode "vet"}}, checked before use{{end}}</h1>
+<p class="rating {{lower .Rating}}">{{.Rating}} risk{{if .Incomplete}}, incomplete{{end}}</p>
+<p class="lead">{{.Advice}}</p>
+<ul class="counts">{{range .Counts}}<li><b>{{.N}}</b> {{lower .Level}}</li>{{end}}{{if .Ignored}}<li><b>{{.Ignored}}</b> hidden by this project's settings</li>{{end}}</ul>
+</header>
+{{if .Paths}}
+<section>
+<h2>How an attack could work</h2>
+{{range .Paths}}<article class="item">
+<h3>{{clean .Title}}</h3>
+<p class="tags">{{if .Critical}}<strong class="critical">CRITICAL</strong> · {{end}}{{if eq (words .Confidence) "AI SUSPECTED"}}a step is only suspected by AI{{else}}{{words .Confidence}}{{end}}{{if .Pack}} · rule from pack {{clean .Pack}}{{end}}</p>
+<ol class="steps">{{range .Steps}}<li>{{clean .Text}}{{if eq (words .Confidence) "AI SUSPECTED"}} (AI suspected){{end}}{{if .Location.File}}<br><code>{{where .Location}}</code>{{end}}</li>{{end}}</ol>
+</article>
+{{end}}</section>
+{{end}}
+{{if .Groups}}
+<section>
+<h2>Findings</h2>
+{{range .Groups}}<article class="item">
+<h3>{{clean .First.Title}}</h3>
+<p class="tags"><strong class="{{lower .First.Severity}}">{{.First.Severity}}</strong> · {{words .First.Confidence}}{{if .First.KnownExploited}} · KNOWN EXPLOITED{{end}}{{if .First.Malicious}} · KNOWN MALICIOUS{{end}} · {{clean .First.Producer}}{{if .First.Class}} · class {{clean .First.Class}}{{end}}</p>
+<dl>
+{{if .First.Location.File}}<dt>Where</dt><dd><code>{{where .First.Location}}</code></dd>{{end}}
+<dt>Found</dt><dd>{{if .AI}}<code>{{clean .First.Evidence}}</code>{{else}}{{clean .First.Evidence}}{{end}}</dd>
+<dt>{{if .AI}}AI's reason{{else}}Why{{end}}</dt><dd>{{clean .First.Why}}</dd>
+<dt>{{if .AI}}AI's advice{{else}}Fix{{end}}</dt><dd>{{clean .First.Fix}}</dd>
+</dl>
+{{if gt (len .Shown) 1}}<details><summary>{{len .Shown}} places{{if .Hidden}}, and {{.Hidden}} more{{end}}</summary><ul class="plain">{{range .Shown}}<li><code>{{where .Location}}</code> {{clean .Evidence}}</li>{{end}}</ul></details>{{end}}
+</article>
+{{end}}{{if .MoreGroups}}<p>{{.MoreGroups}} more kinds of findings are left out here. The JSON report has all of them.</p>{{end}}</section>
+{{end}}
+<section>
+<h2>What was not checked</h2>
+<ul class="plain">{{range .Problems}}<li>{{if .Required}}<strong>Needed for a full result:</strong> {{end}}{{clean .Part}}: {{clean .Detail}}</li>{{end}}<li>{{.Limits}}</li></ul>
+</section>
+{{if .Notes}}<details><summary>Notes on what was checked</summary><ul class="plain">{{range .Notes}}<li>{{clean .Part}}: {{clean .Detail}}</li>{{end}}</ul></details>{{end}}
+<footer>
+<p>CONFIRMED means the reported fact was seen directly. LIKELY means a rule matched, but the surrounding code could change the result. AI SUSPECTED means an AI drew this conclusion from a quote that was checked. A result without findings does not prove that nothing is wrong.</p>
+<p>{{range .ToolNames}}{{clean .}} {{clean (index $.Tools .)}}; {{end}}report format {{.SchemaVersion}}</p>
+</footer>
+</main>
+</body>
+</html>

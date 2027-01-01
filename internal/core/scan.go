@@ -55,6 +55,12 @@ func (s sink) AddCoverage(c model.Coverage) {
 
 func (s sink) AddIgnored(n int) { s.r.Ignored += n }
 
+// AddFact records something observed.
+func (s sink) AddFact(f model.Fact) {
+	f.Detail = shortLinks(f.Detail)
+	s.r.Facts = append(s.r.Facts, f)
+}
+
 // AddHidden remembers a place that must not leave this computer.
 func (s sink) AddHidden(l model.Location) { s.r.Hidden = append(s.r.Hidden, l) }
 
@@ -92,6 +98,7 @@ func Scan(ctx context.Context, s *model.Snapshot, mode model.Mode, checks map[st
 		r.Coverage = append(r.Coverage, part.Coverage...)
 		r.Ignored += part.Ignored
 		r.Hidden = append(r.Hidden, part.Hidden...)
+		r.Facts = append(r.Facts, part.Facts...)
 	}
 	slices.SortFunc(r.Findings, compareFindings)
 	for _, v := range reviewers {

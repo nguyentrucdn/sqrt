@@ -312,6 +312,10 @@ func (c *scan) script(rel string, line int, dir, name, command string, scripts m
 			Evidence: name + " runs: " + suspect.Short(command), Why: "Install scripts run with your access before you use the package. Many good packages have them.",
 			Fix: "Read the script first, or install with scripts turned off (npm install --ignore-scripts).", Location: model.Location{File: rel, Line: line}})
 	}
+	c.runs(rel, line, name+" runs: "+suspect.Short(command))
+	if sends.MatchString(got.Commands) {
+		c.fact("uses-network", rel, line, "")
+	}
 	for _, s := range suspect.In(got.Commands) {
 		c.sign(s, rel, line, name+" runs: "+suspect.Short(command))
 	}
@@ -344,6 +348,10 @@ func (c *scan) judge(rel, body, how string, direct bool) {
 		return
 	}
 	c.judged[rel] = true
+	c.runs(rel, 0, how)
+	if n := network.FindStringIndex(body); n != nil {
+		c.fact("uses-network", rel, 1+strings.Count(body[:n[0]], "\n"), "")
+	}
 	signs := suspect.In(body)
 	for _, s := range signs {
 		c.sign(s, rel, s.Line, fmt.Sprintf("line %d, %s", s.Line, how))
@@ -360,6 +368,16 @@ func (c *scan) judge(rel, body, how string, direct bool) {
 		c.add(model.Finding{ID: "install-unreadable-code", Class: "E2", Title: "Runs code that is too compressed to read while installing", Severity: model.Medium, Confidence: model.Confirmed,
 			Evidence: fmt.Sprintf("line %d, %s", l, how), Why: "Neither people nor our code rules can check it properly.",
 			Fix: "Compare it with the project's source before installing.", Location: loc})
+	}
+}
+
+var sends = regexp.MustCompile(`\b(curl|wget|nc|ncat|scp|rsync|ftp|telnet)\s`)
+
+func (c *scan) runs(rel string, line int, how string) { c.fact("runs-at-install", rel, line, how) }
+
+func (c *scan) fact(kind, rel string, line int, detail string) {
+	if f, ok := c.out.(model.Facter); ok {
+		f.AddFact(model.Fact{Kind: kind, Detail: detail, Producer: "sqrt", Location: model.Location{File: rel, Line: line}})
 	}
 }
 
@@ -480,6 +498,7 @@ func (c *scan) startup(rel string, line int, harmful bool) {
 	f := model.Finding{ID: "startup-file", Class: "E2", Title: "Runs code every time Python starts", Severity: model.Medium, Confidence: model.Confirmed,
 		Evidence: fmt.Sprintf("line %d", line), Why: "This code runs even if you never use the package. Attackers use it to stay hidden.",
 		Fix: "Read the file before installing.", Location: model.Location{File: rel, Line: line}}
+	c.runs(rel, line, "run whenever Python starts")
 	if harmful {
 		f.Severity = model.High
 	} else if c.mode == model.Own {

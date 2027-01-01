@@ -59,6 +59,20 @@ var builtins = sync.OnceValues(func() ([]builtin, error) {
 	return out, nil
 })
 
+// ourRules holds the IDs of our own rules.
+var ourRules = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	all, _ := builtins()
+	for _, b := range all {
+		if id, ok := b.body["id"].(string); ok {
+			out[id] = true
+		}
+	}
+	return out
+})
+
+var ruleID = regexp.MustCompile(`["']?\bid["']?\s*:\s*["']?([\w.-]+)`)
+
 // escapes can spell any word in a way that a text search misses, so every rule reads such a file.
 var escapes = regexp.MustCompile(`\\(u00[2-7][0-9a-fA-F]|u\{0*[2-7][0-9a-fA-F]\}|x[2-7][0-9a-fA-F]|N\{|[01][0-7][0-7])`)
 
