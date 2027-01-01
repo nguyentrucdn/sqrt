@@ -46,7 +46,15 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	if s.Target.Kind != "npm" && s.Target.Kind != "pypi" {
 		return nil
 	}
-	detail, err := c.compare(ctx, s, out)
+	o, err := c.origin(ctx, s.Target)
+	detail := ""
+	if err == nil {
+		detail, err = c.compare(ctx, s, o, out)
+		if errors.Is(err, errNoMatch) && o.commit != "" && o.named != "" && o.named != o.repo {
+			// The signed record names a repository that only holds the release steps.
+			detail, err = c.compare(ctx, s, origin{repo: o.named, dir: o.dir}, out)
+		}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -64,11 +72,9 @@ type tree struct {
 	blobs map[string]string // git hash to one path
 }
 
-func (c Check) compare(ctx context.Context, s *model.Snapshot, out model.Sink) (string, error) {
-	o, err := c.origin(ctx, s.Target)
-	if err != nil {
-		return "", err
-	}
+var errNoMatch = errors.New("none of its files are in")
+
+func (c Check) compare(ctx context.Context, s *model.Snapshot, o origin, out model.Sink) (string, error) {
 	src, ref, how, err := c.source(ctx, o, s.Target)
 	if err != nil {
 		return "", err
@@ -100,7 +106,7 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, out model.Sink) (
 	}
 	where := "github.com/" + o.repo + " at " + how
 	if matched == 0 {
-		return "", errors.New("none of its files are in " + where)
+		return "", fmt.Errorf("%w %s", errNoMatch, where)
 	}
 
 	special := map[string]bool{} // files reported as part of installation
@@ -121,7 +127,7 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, out model.Sink) (
 	}
 	for _, f := range files {
 		if name := path.Base(f.rel); !f.same && (strings.HasSuffix(name, ".pth") || name == "sitecustomize.py" || name == "usercustomize.py") {
-			report(f, model.High, "Runs code when Python starts that is not in the package's source", "not in "+where)
+			report(f, startLevel(s.Root, f, byPath), "Runs code when Python starts that is not in the package's source", "not in "+where)
 		}
 	}
 	for _, f := range changed {
@@ -136,6 +142,26 @@ func (c Check) compare(ctx context.Context, s *model.Snapshot, out model.Sink) (
 		detail += fmt.Sprintf("; %d could not be verified, which is normal for built files", rest)
 	}
 	return detail, nil
+}
+
+var imports = regexp.MustCompile(`\bimport\s+([A-Za-z_][\w.]*)`)
+
+// startLevel rates a start-up file that the source lacks. Some builds create a harmless
+// one, so it is HIGH only if it does something unusual or loads code the source lacks too.
+func startLevel(root string, f file, files map[string]file) model.Level {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.rel)))
+	if err != nil || !strings.HasSuffix(f.rel, ".pth") || install.HarmfulStart(string(b)) {
+		return model.High
+	}
+	for _, m := range imports.FindAllStringSubmatch(string(b), -1) {
+		module := path.Join(path.Dir(f.rel), strings.ReplaceAll(m[1], ".", "/"))
+		for _, p := range []string{module + ".py", module + "/__init__.py"} {
+			if x, ok := files[p]; ok && !x.same && !x.differs {
+				return model.High
+			}
+		}
+	}
+	return model.Medium
 }
 
 // scripts compares the install scripts, and the files they run.
@@ -165,10 +191,14 @@ func (c Check) scripts(ctx context.Context, dir string, o origin, ref string, sr
 		if ours[n] == "" {
 			continue
 		}
-		added := theirs != nil && theirs[n] != ours[n]
-		if added {
-			out.AddFinding(model.Finding{ID: "source-install-script", Class: "E3", Title: "Its install script is not the one in its source", Evidence: n + " is new or different",
-				Severity: model.High, Confidence: model.Confirmed, Producer: "sqrt", Why: "Adding an install script is the most common way to hide malware in a hijacked release.",
+		added := theirs != nil && theirs[n] == ""
+		if theirs != nil && theirs[n] != ours[n] {
+			level, evidence := model.High, n+" is not in the source"
+			if !added {
+				level, evidence = model.Medium, n+" is different in the source" // some builds replace it
+			}
+			out.AddFinding(model.Finding{ID: "source-install-script", Class: "E3", Title: "Its install script is not the one in its source", Evidence: evidence,
+				Severity: level, Confidence: model.Confirmed, Producer: "sqrt", Why: "Adding an install script is the most common way to hide malware in a hijacked release.",
 				Fix: "Do not install it until you know why the script was added.", Location: model.Location{File: rel}})
 		}
 		for _, f := range install.Files(root, "package", n, ours) {
@@ -243,6 +273,9 @@ func list(root, kind string) ([]file, error) {
 		b, err := os.ReadFile(p)
 		if err != nil {
 			return err
+		}
+		if string(b) == install.SetuptoolsPth {
+			return nil // made by its build
 		}
 		f := file{rel: rel, ids: []string{source.BlobID(b)}}
 		if bytes.Contains(b, []byte("\r\n")) {

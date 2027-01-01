@@ -37,6 +37,7 @@ type walker struct {
 
 var (
 	runners    = regexp.MustCompile(`^(.*/)?(node|nodejs|bun|deno|tsx|ts-node|python[0-9.]*|py|(ba|z|da|k)?sh|perl|ruby|source|\.)(\.exe)?$`)
+	shellName  = regexp.MustCompile(`^(.*/)?(ba|z|da|k)?sh(\.exe)?$`)
 	wrappers   = regexp.MustCompile(`^(.*/)?(cross-env|env|sudo|exec|nohup|time|npx|bunx|command|run|!|\(|\{|if|then|do)$`)
 	assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	here       = regexp.MustCompile(`^(\$\{?(CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|INIT_CWD|PWD|CURSOR_PROJECT_DIR)\}?|\$\{workspaceFolder\}|\$\{localWorkspaceFolder\}|%CD%)/?`)
@@ -57,11 +58,13 @@ func (w *walker) command(c string, depth int) {
 		}
 		needed := -1 // the word that must be a file
 		if runners.MatchString(words[0]) {
-			inline := false
+			inline, isShell := false, shellName.MatchString(words[0])
 			for i, a := range words[1:] {
 				if !strings.HasPrefix(a, "-") {
-					if inline {
+					if inline && isShell {
 						w.command(a, depth+1)
+					} else if inline {
+						w.imports(Script{path.Join(w.dir, "inline"), a})
 					} else {
 						needed = i + 1
 					}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,38 +216,73 @@ func TestPacks(t *testing.T) {
 	}
 }
 
-// A jump to a label makes the engine give up on a file without saying so.
-func TestLabelsAreNotSilent(t *testing.T) {
-	r := output([]string{"a.js"}, hit(labelRule, "a.js", 1, 1, false))
-	out, f := run(t, model.Vet, folder(t, "a.js"), nil, r)
-	if len(out.findings) != 0 || !out.has(model.Failed, true, "not fully checked, because of jumps to labels: a.js") {
-		t.Errorf("%+v", out)
-	}
-	if !slices.ContainsFunc(f.packs, func(p string) bool { return strings.HasSuffix(p, "limits.yml") }) {
-		t.Errorf("rules = %q", f.packs)
-	}
-	out, _ = run(t, model.Own, folder(t, "a.js"), nil, r)
-	if out.ignored != 0 || out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "jumps to labels: a.js") {
-		t.Errorf("own: %+v", out)
-	}
+// copier answers the second run, on copies, from what the copies hold.
+type copier struct {
+	first object
+	dirs  []string
+	files map[string]string
 }
 
-func TestHiddenCodeIsNamed(t *testing.T) {
-	root := folder(t, "a.js", "payload.txt", "sub/.git/x.js", "old.es6", "README")
-	os.WriteFile(filepath.Join(root, "run"), []byte("#!/usr/bin/env node\nx"), 0o600)
-	os.WriteFile(filepath.Join(root, "job"), []byte("#!/usr/bin/python3 -u\nx"), 0o600)
+func (c *copier) Run(_ context.Context, _ engine.Pin, dir string, args ...string) (engine.Output, error) {
+	c.dirs = append(c.dirs, dir)
+	r := c.first
+	if len(c.dirs) > 1 {
+		c.files = map[string]string{}
+		var scanned []string
+		var hits []object
+		ms, _ := filepath.Glob(filepath.Join(dir, "*"))
+		for _, m := range ms {
+			b, _ := os.ReadFile(m)
+			name := filepath.Base(m)
+			c.files[name] = string(b)
+			scanned = append(scanned, name)
+			if strings.Contains(string(b), "eval") {
+				hits = append(hits, hit("js-x", name, 2, 2, false))
+			}
+			if strings.Contains(string(b), "stuck") {
+				hits = append(hits, hit(labelRule, name, 1, 1, false))
+			}
+		}
+		r = output(scanned, hits...)
+	}
+	b, _ := json.Marshal(r)
+	return engine.Output{Stdout: b}, nil
+}
+
+// The engine skips some code without a message, so it gets a copy that it can read.
+func TestCopiesOfHiddenCode(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"a.js": "1", "payload.txt": "\neval(1)", "sub/.git/x.js": "\neval(1)", "old.es6": "\neval(1)", "README": "eval(1)", "run": "#!/usr/bin/env node\neval(1)",
+		"job": "#!/usr/bin/python3 -u\n1", "label.js": "a: for(;;) { break a }\neval(1); continue  a;", "stuck.js": "stuck",
+	} {
+		p := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, []byte(body), 0o600)
+	}
 	os.Symlink("payload.txt", filepath.Join(root, "server.js"))
 	os.Symlink("a.js", filepath.Join(root, "same.js")) // its target is read anyway
-	out, _ := run(t, model.Vet, root, nil, output([]string{"a.js"}))
-	i := slices.IndexFunc(out.coverage, func(c model.Coverage) bool { return c.Status == model.Failed && c.Required })
-	if i < 0 {
-		t.Fatalf("%+v", out.coverage)
+	outside := filepath.Join(folder(t, "x.txt"), "x.txt")
+	os.Symlink(outside, filepath.Join(root, "out.js"))
+	e := &copier{first: output([]string{"a.js", "label.js", "stuck.js"}, hit(labelRule, "label.js", 1, 1, false), hit(labelRule, "stuck.js", 1, 1, false))}
+	out := &sink{}
+	if err := (Check{Engine: e}).Run(context.Background(), &model.Snapshot{Root: root}, model.Vet, out); err != nil {
+		t.Fatal(err)
 	}
-	if d := out.coverage[i].Detail; d != "could not read job, old.es6, run and 2 more" {
-		t.Errorf("detail = %q", d)
+	var got []string
+	for _, f := range out.findings {
+		got = append(got, f.Location.File)
 	}
-	if out, _ = run(t, model.Own, root, nil, output([]string{"a.js"})); out.has(model.Failed, true, "") || !out.has(model.Skipped, false, "could not read job") {
-		t.Errorf("own: %+v", out.coverage)
+	slices.Sort(got)
+	if want := []string{"label.js", "old.es6", "run", "server.js", "sub/.git/x.js"}; !slices.Equal(got, want) {
+		t.Errorf("found in %q, want %q", got, want)
+	}
+	all := strings.Join(slices.Collect(maps.Values(e.files)), "\n")
+	if strings.Contains(all, "break a") || strings.Contains(all, "continue  a") || !strings.Contains(all, "break   }") {
+		t.Errorf("label jumps are still there: %q", all)
+	}
+	if !out.has(model.Failed, true, "jumps to labels: stuck.js") || !out.has(model.Failed, true, "could not read out.js") {
+		t.Errorf("%+v", out.coverage)
 	}
 }
 

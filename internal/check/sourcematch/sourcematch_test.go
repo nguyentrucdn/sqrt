@@ -97,7 +97,7 @@ func TestNPM(t *testing.T) {
 		"line endings":      {map[string]string{"README.md": "read\r\nme"}, nil, "4 of 4 files match"},
 		"built file":        {map[string]string{"dist/x.js": "new"}, nil, "4 of 5 files match"},
 		"new script":        {map[string]string{"package.json": `{"name":"x","scripts":{"preinstall":"node setup.js"}}`, "setup.js": "evil"}, []string{"source-install-file HIGH package/setup.js", "source-install-script HIGH package/package.json"}, "4 of 5"},
-		"changed script":    {map[string]string{"package.json": `{"name":"x","scripts":{"postinstall":"node install.js && curl x"}}`}, []string{"source-install-script HIGH package/package.json"}, ""},
+		"changed script":    {map[string]string{"package.json": `{"name":"x","scripts":{"postinstall":"node install.js && curl x"}}`}, []string{"source-install-script MEDIUM package/package.json"}, ""},
 		"changed installer": {map[string]string{"install.js": "evil"}, []string{"source-install-file HIGH package/install.js"}, ""},
 		"changed code":      {map[string]string{"index.js": "evil"}, []string{"source-changed-code MEDIUM package/index.js"}, ""},
 		"only package.json": {map[string]string{"package.json": `{"name":"x","version":"1.0.0","scripts":{"postinstall":"node install.js"}}`}, nil, "4 of 4"},
@@ -148,11 +148,20 @@ func TestClaimedCommitIsLabelled(t *testing.T) {
 }
 
 func TestPyPI(t *testing.T) {
-	pkg := map[string]string{"sdist/x-1.0.0/setup.py": "s", "sdist/x-1.0.0/src/x/a.py": "a", "sdist/x-1.0.0/PKG-INFO": "i", "wheel/x/a.py": "a", "wheel/x.pth": "import x", "wheel/x-1.0.0.dist-info/METADATA": "m"}
+	pkg := map[string]string{"sdist/x-1.0.0/setup.py": "s", "sdist/x-1.0.0/src/x/a.py": "a", "sdist/x-1.0.0/PKG-INFO": "i", "wheel/x/a.py": "a", "wheel/x.pth": "import evil; import x", "wheel/evil/__init__.py": "e", "wheel/y.pth": "import x", "wheel/x-1.0.0.dist-info/METADATA": "m"}
 	info := `{"info":{"project_urls":{"Docs":"https://x.test","Source":"https://github.com/o/r/"}},"urls":[]}`
 	out := run(t, "pypi", pkg, map[string]string{"/pypi/x/1.0.0/json": info, trees + "1.0.0": listing(map[string]string{"setup.py": "other", "src/x/a.py": "a"})})
-	if got := out.summary(); !slices.Equal(got, []string{"source-changed-code MEDIUM sdist/x-1.0.0/setup.py", "source-install-file HIGH wheel/x.pth"}) || !strings.Contains(out.coverage[0].Detail, "2 of 4 files match") {
+	if got := out.summary(); !slices.Equal(got, []string{"source-changed-code MEDIUM sdist/x-1.0.0/setup.py", "source-install-file HIGH wheel/x.pth", "source-install-file MEDIUM wheel/y.pth"}) || !strings.Contains(out.coverage[0].Detail, "2 of 6 files match") {
 		t.Errorf("%q %+v", got, out.coverage)
+	}
+}
+
+// Some projects publish from a separate repository that only holds the release steps.
+func TestSeparateReleaseRepository(t *testing.T) {
+	out := run(t, "npm", map[string]string{"package/a.js": "a"}, map[string]string{"/x/1.0.0": meta, "/-/npm/v1/attestations/x@1.0.0": provenance("o/release"),
+		"/repos/o/release/git/trees/" + commit: listing(map[string]string{"z": "z"}), trees + "v1.0.0": listing(map[string]string{"a.js": "a"})})
+	if d := out.coverage[0].Detail; !strings.Contains(d, "1 of 1 files match github.com/o/r at tag v1.0.0") {
+		t.Errorf("%+v", out.coverage)
 	}
 }
 

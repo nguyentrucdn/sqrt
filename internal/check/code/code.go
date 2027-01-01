@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	part       = "code flaws"
-	ignoreFile = ".semgrepignore"
+	part           = "code flaws"
+	ignoreFile     = ".semgrepignore"
+	minifiedReason = "always_skipped"
 )
 
 // Runner runs an engine. engine.Manager is the real one.
@@ -48,7 +49,8 @@ type location struct {
 type result struct {
 	CheckID string `json:"check_id"`
 	location
-	Extra struct {
+	copied bool // found in our copy of the file
+	Extra  struct {
 		Message, Severity string
 		Ignored           bool `json:"is_ignored"`
 		Metadata          struct{ Class, Title, Why, Fix string }
@@ -113,12 +115,21 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 		return nil
 	}
 
+	if files := unreadable(all, v.files); len(files) > 0 {
+		c.recheck(ctx, s.Root, work, rules, files, &all)
+	}
+
 	var shown map[string]bool // nil shows everything
 	if _, err := os.Lstat(filepath.Join(s.Root, ignoreFile)); err == nil && mode == model.Own && len(all.Results) > 0 {
 		if visible, err := c.scan(ctx, s.Root, rules, false); err == nil {
 			shown = map[string]bool{}
 			for _, r := range visible.Results {
 				shown[key(r)] = true
+			}
+			for _, r := range all.Results {
+				if r.copied && !visible.hiddenBy(r.Path) {
+					shown[key(r)] = true
+				}
 			}
 		}
 	}
@@ -186,7 +197,7 @@ func (c Check) Run(ctx context.Context, s *model.Snapshot, mode model.Mode, out 
 	} else {
 		minified := map[string]bool{}
 		for _, s := range all.Paths.Skipped {
-			minified[path.Clean(s.Path)] = s.Reason == "always_skipped"
+			minified[path.Clean(s.Path)] = s.Reason == minifiedReason
 		}
 		var small, other []string
 		for _, p := range unread {

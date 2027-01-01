@@ -372,6 +372,23 @@ func TestHidesContent(t *testing.T) {
 }
 
 // Each computer installs the wheel made for it, so all of them matter.
+func TestPyPIKeepsOneCopy(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{"sdist/x-1/x/a.py": "same", "sdist/x-1/x/b.py": "one", "sdist/x-1/setup.py": "s", "wheel/x/a.py": "same", "wheel/x/b.py": "two", "wheel/setup.py": "s"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700)
+		os.WriteFile(filepath.Join(root, name), []byte(body), 0o600)
+	}
+	if err := dropCopies(filepath.Join(root, "sdist"), filepath.Join(root, "wheel")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "sdist/x-1/x/a.py")); err == nil {
+		t.Error("the copy was kept")
+	}
+	read(t, root, "sdist/x-1/x/b.py")
+	read(t, root, "sdist/x-1/setup.py")
+	read(t, root, "wheel/x/a.py")
+}
+
 func TestPyPIReadsEveryWheel(t *testing.T) {
 	f := newFake(t)
 	file := func(name string, size int64, b []byte) map[string]any {

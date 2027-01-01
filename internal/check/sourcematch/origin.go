@@ -20,6 +20,7 @@ import (
 // origin is where a package says it comes from.
 type origin struct {
 	repo    string // owner/name on GitHub
+	named   string // the one its own description names, if a signed record names repo
 	dir     string // folder inside the repository
 	commit  string // from signed provenance, or ""
 	claimed string // from the publisher, without proof
@@ -123,7 +124,7 @@ func (c Check) npm(ctx context.Context, t model.Target) (o origin, err error) {
 		for _, m := range append(st.Predicate.BuildDefinition.ResolvedDependencies, st.Predicate.Invocation.ConfigSource) {
 			sha := m.Digest.GitCommit + m.Digest.SHA1
 			if repo := repoFrom(strings.Split(m.URI, "@")[0]); repo != "" && commitID.MatchString(sha) {
-				o.repo, o.commit = repo, sha
+				o.named, o.repo, o.commit = o.repo, repo, sha
 				return o, nil
 			}
 		}
@@ -185,7 +186,7 @@ func (c Check) pypi(ctx context.Context, t model.Target) (o origin, err error) {
 					continue
 				}
 				if repo, sha := fromCertificate(der); repo != "" {
-					o.repo, o.commit = repo, sha
+					o.named, o.repo, o.commit = o.repo, repo, sha
 					return o, nil
 				}
 			}

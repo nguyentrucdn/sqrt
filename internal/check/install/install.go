@@ -148,7 +148,7 @@ func (c *scan) npm(rel string) {
 			for _, m := range gypCommand.FindAllStringSubmatch(text, -1) {
 				commands = append(commands, m[1])
 			}
-			c.script(gyp, 0, dir, "build", strings.Join(append(commands, "node-gyp rebuild"), " ; "))
+			c.script(gyp, 0, dir, "build", strings.ReplaceAll(strings.Join(append(commands, "node-gyp rebuild"), " ; "), `\"`, `"`))
 		}
 	}
 }
@@ -181,7 +181,7 @@ func Files(root *os.Root, dir, name string, scripts map[string]string) []suspect
 }
 
 var (
-	gypCommand = regexp.MustCompile(`<!@?\(([^)]*)\)`)
+	gypCommand = regexp.MustCompile(`<!@?\((.*?)\)["'\s,\]]`)
 	runScript  = regexp.MustCompile(`\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+)?(?:-\S+\s+)*([A-Za-z0-9:_.-]+)`)
 )
 
@@ -299,17 +299,24 @@ func (c *scan) backend(rel string) {
 	}
 }
 
-var harmfulStart = regexp.MustCompile(`\b(exec|eval|compile|__import__)\s*\(|\b(base64|subprocess|socket|urllib|requests|ctypes|marshal|zlib)\b|\bos\.(system|popen)\b`)
+var harmfulStart = regexp.MustCompile(`\b(base64|subprocess|socket|urllib|requests|ctypes|marshal|zlib)\b|\bos\.(system|popen)\b`)
+
+// HarmfulStart reports whether a start-up line does what an ordinary one has no need to do.
+func HarmfulStart(l string) bool { return harmfulStart.MatchString(l) || len(suspect.In(l)) > 0 }
+
+// SetuptoolsPth is the start-up file that setuptools has shipped for years. Only this
+// exact text is trusted. The code it loads is part of the package, and is checked.
+const SetuptoolsPth = "import os; var = 'SETUPTOOLS_USE_DISTUTILS'; enabled = os.environ.get(var, 'local') == 'local'; enabled and __import__('_distutils_hack').add_shim(); \n"
 
 // pth reads a file whose import lines run whenever Python starts.
 func (c *scan) pth(rel string) {
 	text, ok := c.read(rel)
-	if !ok {
+	if !ok || text == SetuptoolsPth {
 		return
 	}
 	for i, l := range strings.Split(text, "\n") {
 		if strings.HasPrefix(l, "import ") || strings.HasPrefix(l, "import\t") {
-			c.startup(rel, i+1, harmfulStart.MatchString(l) || len(suspect.In(l)) > 0)
+			c.startup(rel, i+1, HarmfulStart(l))
 			return
 		}
 	}
