@@ -250,6 +250,11 @@ func TestMoreSecrets(t *testing.T) {
 		"f.xml":           "<a><password>Hunter2Real!</password><host>visible-host</host></a>\n",
 		"g.go":            "x := \"postgres://app:Hunter2/Real!@db/x\"\nk := \"4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318\"\n",
 		"h.ts":            "const u = 'http://localhost:3000/path/@scope'\nconst token = process.env.TOKEN\ntype Secret = { password: string, token: string }\n",
+		"i.ts":            "const a = process.env.DB_PASSWORD || \"Hunter2Real!\"\nconst b = process.env.API_KEY ?? 'Hunter2Real!'\nconst password: string = \"Hunter2Real!\"\nconst db_password = \"Hunter2;Lq2!vTz\"\nconst passwd = \"Hunter2(d)or\"\n",
+		"j.py":            "x = os.getenv('DB_PASSWORD') or 'Hunter2Real!'\nPASSWORDS = ['Hunter2Real!', 'Hunter2Real!']\npassword: str = 'Hunter2Real!'\n",
+		"k.rb":            "x = ENV.fetch('DB_PASSWORD') { 'Hunter2Real!' }\n",
+		"l.kt":            "val password: String = \"Hunter2Real!\"\n",
+		"m.go":            "const Password string = \"Hunter2Real!\"\n",
 		".env-production": "A=Hunter2Real!", "env.production": "A=Hunter2Real!", ".my.cnf": "A=Hunter2Real!", "kubeconfig": "A=Hunter2Real!",
 		"x/terraform.tfstate.backup": "A=Hunter2Real!", "x/terraform.tfvars.json": "A=Hunter2Real!",
 	}
@@ -272,22 +277,24 @@ func TestMoreSecrets(t *testing.T) {
 }
 
 func TestCodeCannotHide(t *testing.T) {
+	deep := "# token = \"\"\"\nos.system(\n  'evil_six'\n)\n"
 	far := strings.Repeat("x=1;", 2000) + "evil_far();"
 	r := open(t, map[string]string{
 		"a.js": "// -----BEGIN PRIVATE KEY\nevil_one();\nevil_two(1);\n",
 		"b.js": "evil_three(); // -----BEGIN PRIVATE KEY-----\n",
 		"c.js": "run({ token: \"require('child_process').exec('evil_four')\" })\n",
 		"d.js": far + "\n",
+		"f.py": deep,
 		"e.js": "ok()\revil_five()\r",
 	}).Reader()
 	all := ""
-	for _, n := range []string{"a.js", "b.js", "c.js", "d.js", "e.js"} {
+	for _, n := range []string{"a.js", "b.js", "c.js", "d.js", "e.js", "f.py"} {
 		got, _ := r.Read(n, 1, 100, 0)
 		all += got
 	}
 	got, _ := r.Read("d.js", 1, 1, 7900)
 	all += got
-	for _, s := range []string{"evil_one", "evil_two", "evil_three", "evil_four", "evil_far", "2: evil_five"} {
+	for _, s := range []string{"evil_one", "evil_two", "evil_three", "evil_four", "evil_far", "2: evil_five", "evil_six"} {
 		if !strings.Contains(all, s) {
 			t.Errorf("%s was hidden:\n%.3000s", s, all)
 		}

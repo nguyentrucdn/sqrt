@@ -29,5 +29,8 @@
       "(?i)(?:user_?id|owner(?:_?id)?|author(?:_?id)?)\\W{1,10}(?:session|user|auth)\\b",
       "(?i)\\b(?:session|user)[\\w.?!]*\\.id\\b\\s*[!=]=="
     ]
-  }
+  },
+  "comments": "c",
+  "app_checks": {},
+  "file_checks": {}
 }

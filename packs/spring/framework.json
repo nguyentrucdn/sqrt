@@ -4,17 +4,16 @@
   "needs": "org\\.springframework\\.web|jakarta\\.ws\\.rs|javax\\.ws\\.rs",
   "routes": [
     {
-      "pattern": "@(?P<method>Get|Post|Put|Patch|Delete)Mapping(?:\\(\\s*(?:(?:value|path)\\s*=\\s*)?\\{?\\s*(?:\"(?P<path>[^\"]*)\")?|\\b)"
+      "pattern": "@(?P<method>Get|Post|Put|Patch|Delete)Mapping(?:\\(\\s*(?:[\\[{]?\\s*\"(?P<path>[^\"]*)\\\"|(?:[^()]*?,\\s*)?\\b(?:value|path)\\s*=\\s*[\\[{]?\\s*(?:\"(?P<path2>[^\"]*)\"|(?P<odd>\\w))|(?P<odd2>[A-Z][\\w.]*)\\s*[,)]))?"
     },
     {
-      "pattern": "@RequestMapping\\([^)]*?\"(?P<path>[^\"]*)\"[^)]*?method\\s*=\\s*\\{?\\s*(?:RequestMethod\\.)?(?P<method>GET|POST|PUT|PATCH|DELETE)"
+      "pattern": "@RequestMapping\\([^)]*?\"(?P<path>[^\"]*)\"[^)]*?method\\s*=\\s*[\\[{]?\\s*(?:RequestMethod\\.)?(?P<method>GET|POST|PUT|PATCH|DELETE)"
     },
     {
       "pattern": "@(?P<method>GET|POST|PUT|PATCH|DELETE)\\s+(?:@\\w+(?:\\([^)]*\\))?\\s+)*?@Path\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)"
     }
   ],
   "parameter": "\\{(\\w+)(?::[^}]*)?\\}",
-  "prefix": "(?s)(?:@RequestMapping\\(\\s*(?:(?:value|path)\\s*=\\s*)?\\{?\\s*\"(?P<path>[^\"]*)\"[^)]*\\)|@Path\\(\\s*\"(?P<path2>[^\"]*)\"\\s*\\))(?:\\s*@\\w+(?:\\((?:[^()]|\\([^()]*\\))*\\))?)*\\s*(?:public\\s+|final\\s+|open\\s+|abstract\\s+)*class\\b",
   "before": 4,
   "after": 20,
   "checks": {
@@ -32,10 +31,10 @@
   },
   "file_checks": {
     "login": [
-      "(?s)@PreAuthorize\\([^\\n]*\\)\\s*(?:@\\w+[^\\n]*\\s*)*(?:public\\s+)?class\\b"
+      "(?s)@(?:PreAuthorize|Secured|RolesAllowed|Authenticated)(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:public\\s+|final\\s+|open\\s+|abstract\\s+|internal\\s+)*class"
     ],
     "admin": [
-      "(?s)@PreAuthorize\\([^\\n]*(?i:admin)[^\\n]*\\)\\s*(?:@\\w+[^\\n]*\\s*)*(?:public\\s+)?class\\b"
+      "(?s)@(?:PreAuthorize|Secured|RolesAllowed)\\([^\\n]*(?i:admin)[^\\n]*\\)(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:public\\s+|final\\s+|open\\s+|abstract\\s+|internal\\s+)*class"
     ]
   },
   "app_checks": {
@@ -45,5 +44,11 @@
   },
   "public": [
     "@PermitAll|permitAll\\(\\)\\s*\\\""
+  ],
+  "comments": "c",
+  "groups": [
+    {
+      "pattern": "(?s)(?:@RequestMapping\\(\\s*(?:(?:value|path)\\s*=\\s*)?[\\[{]?\\s*\"(?P<path>[^\"]*)\"[^)]*\\)|@Path\\(\\s*\"(?P<path2>[^\"]*)\"\\s*\\))(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:public\\s+|final\\s+|open\\s+|abstract\\s+|internal\\s+)*class"
+    }
   ]
 }

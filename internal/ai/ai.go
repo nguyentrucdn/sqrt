@@ -165,8 +165,12 @@ func (r Reviewer) Review(ctx context.Context, s *model.Snapshot, mode model.Mode
 	if n := v.Extra(); n > 0 {
 		note(model.Skipped, "%d files could not be offered to it, because there are too many", n)
 	}
-	if n := v.Hidden(); n > 0 {
-		note(model.Skipped, "it could not fully see %d lines, because they may hold secrets. Code can hide there", n)
+	if n, files := v.Hidden(); n > 0 {
+		where := strings.Join(files[:min(len(files), 3)], ", ")
+		if len(files) > 3 {
+			where += fmt.Sprintf(" and %d more files", len(files)-3)
+		}
+		note(model.Skipped, "it could not fully see %d lines, because they may hold secrets. Code can hide there: %s", n, where)
 	}
 	return nil
 }

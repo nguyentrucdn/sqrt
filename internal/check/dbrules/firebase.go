@@ -16,7 +16,7 @@ var (
 	allData  = regexp.MustCompile(`^match\s+/\{\w+=\*\*\}`)
 	matching = regexp.MustCompile(`\bmatch\s+/[^\s{]*(?:\{[^}]*\}[^\s{]*)*`)
 	untilDay = regexp.MustCompile(`^request\.time\s*<\s*timestamp\.date\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$`)
-	untilMS  = regexp.MustCompile(`^now\s*<\s*(\d{1,15})$`)
+	untilMS  = regexp.MustCompile(`^(?:now\s*<\s*(\d{1,15})|request\.time\s*<\s*timestamp\.value\(\s*(\d{1,15})\s*\))$`)
 	anyLogin = regexp.MustCompile(`^(request\.)?auth(\.uid)?\s*!==?\s*null$`)
 	changes  = regexp.MustCompile(`\b(write|create|update|delete)\b`)
 	entry    = regexp.MustCompile(`"\.(read|write)"\s*:\s*("(?:[^"\\]|\\.)*"|true|false)`)
@@ -34,7 +34,7 @@ func bare(s string) string {
 // After that day, the rule lets nobody in.
 func stillOpen(s string) bool {
 	if m := untilMS.FindStringSubmatch(s); m != nil {
-		ms, _ := strconv.ParseInt(m[1], 10, 64)
+		ms, _ := strconv.ParseInt(m[1]+m[2], 10, 64)
 		return time.Now().UnixMilli() < ms
 	}
 	m := untilDay.FindStringSubmatch(s)

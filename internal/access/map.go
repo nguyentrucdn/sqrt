@@ -196,7 +196,7 @@ func guess(r Route) string {
 	switch {
 	case has(Admin) || adminPaths.MatchString(r.Path):
 		return Admin
-	case openPaths.MatchString(r.Path):
+	case openPaths.MatchString(r.Path) && !parameter.MatchString(r.Path) && !has(Login) && !has(Owner):
 		return Public
 	case parameter.MatchString(r.Path) && (has(Owner) || lastIsName.MatchString(r.Path) && r.Method != "POST"):
 		return Owner
@@ -208,10 +208,10 @@ func guess(r Route) string {
 
 // complete fills in the guesses for new routes.
 func complete(routes []Route) []Route {
-	lists := map[string]bool{}
+	lists := map[string]string{} // without and with the final slash
 	for _, r := range routes {
 		if r.Method == "GET" && !parameter.MatchString(r.Path) {
-			lists[strings.TrimSuffix(r.Path, "/")] = true
+			lists[strings.TrimSuffix(r.Path, "/")] = r.Path
 		}
 	}
 	for i := range routes {
@@ -221,9 +221,7 @@ func complete(routes []Route) []Route {
 		}
 		if r.Who == Owner && r.List == "" && r.Example == "" {
 			up := strings.TrimSuffix(lastIsName.ReplaceAllString(r.Path, ""), "/")
-			if lists[up] {
-				r.List = up
-			}
+			r.List = lists[up]
 		}
 	}
 	return routes

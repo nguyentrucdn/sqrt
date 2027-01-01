@@ -29,7 +29,7 @@ var (
 	sqlWord = regexp.MustCompile(`(?i)\b(password|identified\s+(?:by|with\s+\S+\s+by))(\s+)(?:'[^']*'|"[^"]*")`)
 	element = regexp.MustCompile(`(?i)(<[\w:.-]*(?:` + secretWords + `)[\w:.-]*(?:\s[^<>]*)?>)[^<]+(<)`)
 
-	named  = `(?i)([\w.$-]*(?:` + secretWords + `)[\w-]*["'\]]*\s*(?:=>|:=|!==?|===?|[:=]|,|\()\s*)`
+	named  = `(?i)([\w.$-]*(?:` + secretWords + `)[\w-]*["'\]]*\s*(?::?\s*\??(?:string|str|String|const char\s*\*?|Optional\[str\])\s*=|=>|:=|!==?|===?|[:=]|,|\(|\|\||\?\?|\bor\b|\)\s*\{|\)\s*\|\||\)\s*\?\?|\)\s*or\b)\s*[\[({]?\s*)`
 	quoted = regexp.MustCompile(named + `((?:[rbf]|@)?(?:"(?:[^"\\]|\\.){4,}"|'(?:[^'\\]|\\.){4,}'|` + "`[^`]{4,}`))")
 	bare   = regexp.MustCompile(named + `([^\s"'$<{#(\[][^\s"'#]{3,})`)
 	// password=... inside a text, such as a connection string or a web address.
@@ -43,7 +43,12 @@ var (
 	digits   = regexp.MustCompile(`[0-9]`)
 	uppers   = regexp.MustCompile(`[A-Z]`)
 	lowers   = regexp.MustCompile(`[a-z]`)
-	calls    = regexp.MustCompile(`\w\(.*\)|;\s*\w`)
+	inList   = regexp.MustCompile(`(?i)(?:` + secretWords + `)s?\w*["']?\s*(?::\s*\[\]string\s*)?(?:=|:|=>)\s*[\[({]`)
+	anyText  = regexp.MustCompile(`"[^"]{6,}"|'[^']{6,}'`)
+	remark   = regexp.MustCompile(`^\s*(#|//|\*|--)`)
+	// A call with something inside its brackets, or a path of names: nobody types that as a password.
+	program = regexp.MustCompile(`\b(require|import|eval|exec|spawn|fetch|system|Function|atob|open|post|get|request)\s*\(|\.\w+\([^)]*\)`)
+	calls   = regexp.MustCompile(`\w\(.*\)|;\s*\w`)
 )
 
 const (
@@ -102,7 +107,7 @@ func redact(file string, lines []string, known map[int]bool) (changed int) {
 				l = l[:at[0]] + hidden + rest
 			}
 			expecting = false
-			if m := opens.FindStringSubmatch(full); m != nil {
+			if m := opens.FindStringSubmatch(full); m != nil && !remark.MatchString(full) {
 				switch {
 				case m[2] != "":
 					if at := strings.LastIndex(full, m[2]); strings.Count(full, m[2]) == 1 {
@@ -151,11 +156,14 @@ func redactLine(l string, config bool) string {
 	l = element.ReplaceAllString(l, "${1}"+hidden+"${2}")
 	l = quoted.ReplaceAllStringFunc(l, func(s string) string {
 		m := quoted.FindStringSubmatch(s)
-		if calls.MatchString(m[2]) {
+		if program.MatchString(m[2]) {
 			return s // code, not a password
 		}
 		return m[1] + `"` + hidden + `"`
 	})
+	if inList.MatchString(l) {
+		l = anyText.ReplaceAllString(l, `"`+hidden+`"`)
+	}
 	if strings.ContainsAny(l, "\"'`") {
 		var b strings.Builder
 		last := 0

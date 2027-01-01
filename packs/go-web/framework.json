@@ -4,11 +4,11 @@
   "needs": "\\\"net/http\\\"|gin-gonic/gin|go-chi/chi|labstack/echo|gofiber/fiber|gorilla/mux",
   "routes": [
     {
-      "pattern": "(?m)\\.(?:HandleFunc|Handle)\\(\\s*[\"`](?:(?P<method>GET|POST|PUT|PATCH|DELETE)\\s+)?[^\"`/\\s]*(?P<path>/[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?",
+      "pattern": "(?m)\\b(?P<on>\\w+)\\.(?:HandleFunc|Handle)\\(\\s*[\"`](?:(?P<method>GET|POST|PUT|PATCH|DELETE)\\s+)?[^\"`/\\s]*(?P<path>/[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?",
       "method": "GET"
     },
     {
-      "pattern": "(?m)\\b\\w+\\.(?P<method>GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\\(\\s*[\"`](?P<path>/[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?"
+      "pattern": "(?m)\\b(?P<on>\\w+)\\.(?P<method>GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete)\\(\\s*[\"`](?P<path>/?[^\"`]*)[\"`]\\s*,(?:[^;\\n]*?\\b(?P<handler>\\w+)\\)*\\s*$)?"
     }
   ],
   "parameter": "\\{(\\w+)(?:\\.\\.\\.|:[^}]*)?\\}|:(\\w+)",
@@ -32,8 +32,21 @@
   },
   "file_checks": {
     "login": [
-      "(?i)\\.Use\\(\\s*(?:\\w+\\.)?\\w*(?:auth|login|session|jwt)\\w*"
+      "(?im)\\b(?P<on>\\w+)\\.Use\\((?:[^()\\n]|\\([^()]*\\))*(?:auth|login|session|jwt)\\w*"
+    ],
+    "admin": [
+      "(?im)\\b(?P<on>\\w+)\\.Use\\((?:[^()\\n]|\\([^()]*\\))*admin\\w*"
     ]
   },
-  "app_checks": {}
+  "app_checks": {},
+  "comments": "c",
+  "skip": "(?:http|client|resty)\\w*\\.(?:Get|Post)\\(",
+  "groups": [
+    {
+      "pattern": "(?m)\\b(?P<name>\\w+)\\s*:?=\\s*(?P<on>\\w+)\\.(?:Group|PathPrefix)\\(\\s*[\"`](?P<path>[^\"`]*)[\"`]"
+    },
+    {
+      "pattern": "\\b\\w+\\.Route\\(\\s*[\"`](?P<path>[^\"`]*)[\"`]\\s*,\\s*func\\([^)]*\\)\\s*\\{"
+    }
+  ]
 }

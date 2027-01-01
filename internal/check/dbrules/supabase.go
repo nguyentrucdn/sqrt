@@ -30,6 +30,7 @@ var (
 	copyData     = regexp.MustCompile(`(?i)^copy\b[^;]*\bfrom\s+stdin\b`)
 	searchPath   = regexp.MustCompile(`(?i)^set\s+(?:local\s+)?search_path\s*(?:=|to)\s*("[^"]+"|'[^']+'|[\w$]+)`)
 	revoke       = regexp.MustCompile(`(?is)^revoke\s+all\b.*?\bon\s+(?:table\s+)?` + name + `\s+from\s+(.+)`)
+	grant        = regexp.MustCompile(`(?is)^grant\s+(all|[\w\s,]*\b(?:select|insert|update|delete)\b[\w\s,]*)\s+on\s+(?:table\s+)?` + name + `\s+to\s+(.+)`)
 	anyLoginSQL  = regexp.MustCompile(`^\(*(select)?(auth\.role\(\)\)*=\(*'authenticated'(::text)?|auth\.uid\(\)\)*isnotnull|auth\.role\(\)\)*<>'anon'(::text)?)\)*$`)
 )
 
@@ -254,6 +255,11 @@ func (c *scan) supabase(ctx context.Context, files []file) {
 				from := strings.ToLower(m[2])
 				if t := tables[table(m[1], schema)]; t != nil && strings.Contains(from, "anon") && strings.Contains(from, "authenticated") {
 					t.closed = true
+				}
+			} else if m := grant.FindStringSubmatch(s.text); m != nil {
+				to := strings.ToLower(m[3])
+				if t := tables[table(m[2], schema)]; t != nil && (strings.Contains(to, "anon") || strings.Contains(to, "authenticated") || strings.Contains(to, "public")) {
+					t.closed = false
 				}
 			} else if m := createTable.FindStringSubmatch(s.text); m != nil {
 				n := table(m[1], schema)

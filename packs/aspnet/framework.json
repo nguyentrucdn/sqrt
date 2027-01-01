@@ -4,14 +4,13 @@
   "needs": "Microsoft\\.AspNetCore|\\[ApiController\\]|WebApplication\\.Create",
   "routes": [
     {
-      "pattern": "\\[Http(?P<method>Get|Post|Put|Patch|Delete)(?:\\(\\s*\"(?P<path>[^\"]*)\"[^)]*\\))?[\\],]"
+      "pattern": "\\[Http(?P<method>Get|Post|Put|Patch|Delete)(?:\\(\\s*(?:\"(?P<path>[^\"]*)\"|(?P<odd>[A-Za-z]))[^)]*\\))?[\\],]"
     },
     {
-      "pattern": "\\.Map(?P<method>Get|Post|Put|Patch|Delete)\\(\\s*\"(?P<path>[^\"]*)\\\""
+      "pattern": "\\b(?P<on>\\w+)\\.Map(?P<method>Get|Post|Put|Patch|Delete)\\(\\s*\"(?P<path>[^\"]*)\\\""
     }
   ],
   "parameter": "\\{(\\w+)[^}]*\\}",
-  "prefix": "(?s)\\[Route\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\s+(?P<name>\\w+)",
   "before": 4,
   "after": 20,
   "checks": {
@@ -28,10 +27,10 @@
   },
   "file_checks": {
     "login": [
-      "(?s)\\[Authorize[^\\]]*\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\b"
+      "(?s)\\[Authorize(?:\\([^\\]]*\\))?\\](?:\\s*\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+|internal\\s+)*class"
     ],
     "admin": [
-      "(?s)\\[Authorize\\([^\\]]*(?i:admin)[^\\]]*\\](?:\\s*\\[[^\\]]*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+)*class\\b"
+      "(?s)\\[Authorize\\([^\\]]*(?i:admin)[^\\]]*\\](?:\\s*\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+|internal\\s+)*class"
     ]
   },
   "app_checks": {
@@ -41,5 +40,14 @@
   },
   "public": [
     "\\[AllowAnonymous|\\.AllowAnonymous\\("
+  ],
+  "comments": "c",
+  "groups": [
+    {
+      "pattern": "(?s)\\[Route\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)\\](?:\\s*\\[(?:[^\\[\\]]|\\[[^\\]]*\\])*\\])*\\s*(?:public\\s+|sealed\\s+|partial\\s+|internal\\s+)*class\\s+(?P<class>\\w+)[^{]*\\{"
+    },
+    {
+      "pattern": "(?:var|RouteGroupBuilder)\\s+(?P<name>\\w+)\\s*=\\s*(?P<on>\\w+)\\.MapGroup\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)"
+    }
   ]
 }

@@ -4,17 +4,16 @@
   "needs": "(?m)^\\s*(?:from|import)\\s+(?:flask|fastapi|quart|sanic|starlette|litestar|bottle)\\b",
   "routes": [
     {
-      "pattern": "(?m)^[ \\t]*@\\w+(?:\\.\\w+)*\\.(?P<method>get|post|put|patch|delete)\\(\\s*(?:path\\s*=\\s*)?[rf]?['\"](?P<path>[^'\"]*)['\"]"
+      "pattern": "(?m)^[ \\t]*@(?P<on>\\w+)(?:\\.\\w+)*?\\.(?P<method>get|post|put|patch|delete)\\(\\s*(?:path\\s*=\\s*)?(?:[rf]?['\"](?P<path>[^'\"]*)['\"]|(?P<odd>[A-Za-z_]))"
     },
     {
-      "pattern": "(?m)^[ \\t]*@\\w+(?:\\.\\w+)*\\.route\\(\\s*[rf]?['\"](?P<path>[^'\"]*)['\"](?:[^)\\n]*methods\\s*=\\s*[\\[(]\\s*['\"](?P<method>\\w+)['\"])?",
+      "pattern": "(?m)^[ \\t]*@(?P<on>\\w+)(?:\\.\\w+)*?\\.route\\(\\s*(?:[rf]?['\"](?P<path>[^'\"]*)['\"]|(?P<odd>[A-Za-z_]))(?:[^)\\n]*methods\\s*=\\s*[\\[(]\\s*['\"](?P<method>\\w+)['\"])?",
       "method": "GET"
     }
   ],
   "parameter": "<(?:\\w+(?:\\([^)]*\\))?:)?(\\w+)>|\\{(\\w+)(?::\\w+)?\\}",
-  "prefix": "(?:Blueprint|APIRouter)\\([^)]*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"]",
-  "mount": "\\.(?:include_router|register_blueprint)\\(\\s*(?P<name>\\w+)(?:\\.\\w+)?[^)]*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"]",
-  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:[\\w, ]*\\bas\\s+)?(?P<name>\\w+)\\s*$",
+  "mount": "(?P<on>\\w+)\\.(?:include_router|register_blueprint)\\(\\s*(?P<name>\\w+)(?:\\.\\w+)?(?:(?:[^()]|\\([^()]*\\))*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"])?",
+  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b",
   "before": 6,
   "after": 30,
   "checks": {
@@ -35,8 +34,15 @@
   },
   "file_checks": {
     "login": [
-      "(?:APIRouter|FastAPI)\\([^)]*dependencies\\s*=\\s*\\[\\s*Depends"
+      "(?s)(?P<on>\\w+)\\s*=\\s*(?:\\w+\\.)?(?:APIRouter|FastAPI)\\((?:[^()]|\\([^()]*\\))*?dependencies\\s*=\\s*\\[\\s*Depends\\(\\s*\\w*(?:user|auth|login|token)"
     ]
   },
-  "app_checks": {}
+  "app_checks": {},
+  "comments": "hash",
+  "groups": [
+    {
+      "pattern": "(?s)(?P<name>\\w+)\\s*=\\s*(?:\\w+\\.)?(?:Blueprint|APIRouter)\\((?:[^()]|\\([^()]*\\))*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"]"
+    }
+  ],
+  "router": "(?:Blueprint|APIRouter)\\("
 }

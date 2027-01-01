@@ -4,10 +4,10 @@
   "needs": "Rails\\.application\\.routes|ActionController|< ApplicationController|Sinatra|require ['\\\"]sinatra",
   "routes": [
     {
-      "pattern": "(?m)^\\s*(?P<method>get|post|put|patch|delete)\\s+['\"](?P<path>/?[^'\"]*)['\"](?:\\s*,?\\s*(?:to:|=>)\\s*['\"](?P<handler>[\\w/]+#\\w+)['\"])?"
+      "pattern": "(?m)^\\s*(?P<method>get|post|put|patch|delete)\\s+(?:['\"](?P<path>/?[^'\"]*)['\"]|:(?P<path2>\\w+))(?:\\s*,?\\s*(?:to:|=>)\\s*['\"](?P<handler>[\\w/]+#\\w+)['\"])?"
     },
     {
-      "pattern": "(?m)^\\s*resources\\s+:(?P<path>\\w+)(?:\\s*,|\\s*$|\\s+do\\b)",
+      "pattern": "(?m)^\\s*resources\\s+:(?P<path>\\w+)\\b(?:[^\\n]*?\\bonly:\\s*(?P<only>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?(?:[^\\n]*?\\bexcept:\\s*(?P<except>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?",
       "expand": [
         {
           "method": "GET",
@@ -60,18 +60,32 @@
   },
   "file_checks": {
     "login": [
-      "(?m)^\\s*before_action\\s+:(?:authenticate|require|ensure)\\w*"
+      "(?m)^\\s*before_action\\s+:(?:authenticate|require|ensure)\\w*!?(?:[^\\n]*?\\bonly:\\s*(?P<only>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?(?:[^\\n]*?\\bexcept:\\s*(?P<except>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?[^\\n]*$"
     ],
     "admin": [
-      "(?m)^\\s*before_action\\s+:\\w*admin\\w*"
+      "(?m)^\\s*before_action\\s+:\\w*admin\\w*!?(?:[^\\n]*?\\bonly:\\s*(?P<only>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?(?:[^\\n]*?\\bexcept:\\s*(?P<except>\\[[^\\]]*\\]|%i\\[[^\\]]*\\]|:\\w+))?[^\\n]*$"
     ]
   },
   "app_checks": {
     "login": [
-      "(?s)class\\s+ApplicationController.{0,400}?before_action\\s+:(?:authenticate|require|ensure)\\w*"
+      "(?s)class\\s+ApplicationController\\b.{0,400}?\\n\\s*before_action\\s+:(?:authenticate|require|ensure)\\w*!?[ \\t]*\\n"
     ]
   },
   "public": [
     "allow_unauthenticated_access|skip_before_action\\s+:(?:authenticate|require)\\w*"
+  ],
+  "comments": "hash",
+  "groups": [
+    {
+      "pattern": "(?m)^\\s*namespace\\s+:(?P<path>\\w+)[^\\n]*?\\bdo",
+      "namespace": true
+    },
+    {
+      "pattern": "(?m)^\\s*scope\\s+(?:path:\\s*)?['\":](?P<path>/?[\\w/:-]+)['\"]?[^\\n]*?\\bdo"
+    },
+    {
+      "pattern": "(?m)^\\s*resources\\s+:(?P<path>\\w+)[^\\n]*?\\bdo",
+      "as": "/NAME/:ONE_id"
+    }
   ]
 }

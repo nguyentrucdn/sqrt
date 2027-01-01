@@ -8,7 +8,7 @@
       "method": "GET"
     },
     {
-      "pattern": "\\brouter\\.register\\(\\s*r?['\"](?P<path>[^'\"]+)['\"]\\s*,\\s*(?P<handler>\\w+(?:\\.\\w+)*)",
+      "pattern": "\\b(?P<on>\\w+)\\.register\\(\\s*r?['\"](?P<path>[^'\"]+)['\"]\\s*,\\s*(?P<handler>\\w+(?:\\.\\w+)*)",
       "expand": [
         {
           "method": "GET",
@@ -34,8 +34,8 @@
     }
   ],
   "skip_handlers": "^(include|admin.*)$",
-  "parameter": "<(?:\\w+:)?(\\w+)>|\\(\\?P<(\\w+)>[^)]*\\)",
-  "mount": "path\\(\\s*r?['\"](?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*\\(?['\"](?P<file>[\\w.]+)['\"]",
+  "parameter": "<(?:\\w+:)?(\\w+)>|\\(\\?P<(\\w+)>[^)]*\\)|\\([^()]*\\)",
+  "mount": "path\\(\\s*r?['\"]\\^?(?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*\\(?['\"](?P<file>[\\w.]+)['\"]",
   "handler": "(?:def|class)\\s+NAME\\b",
   "before": 5,
   "after": 30,
@@ -60,5 +60,12 @@
   },
   "public": [
     "login_not_required|AllowAny"
-  ]
+  ],
+  "comments": "hash",
+  "groups": [
+    {
+      "pattern": "path\\(\\s*r?['\"]\\^?(?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*(?P<name>\\w+)\\.urls"
+    }
+  ],
+  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b"
 }

@@ -142,7 +142,7 @@ func TestAPackForANewLanguage(t *testing.T) {
 	pack := t.TempDir()
 	os.WriteFile(filepath.Join(pack, "framework.json"), []byte(`{"name": "phoenix", "files": "router\\.ex$", "needs": "use \\w+, :router",
 		"routes": [{"pattern": "(?m)^\\s*(?P<method>get|post|put|patch|delete)\\s+\"(?P<path>[^\"]+)\""}],
-		"parameter": ":(\\w+)", "prefix": "scope\\s+\"(?P<path>[^\"]+)\"", "file_checks": {"login": ["pipe_through[^\\n]*:require_user"]}}`), 0o644)
+		"parameter": ":(\\w+)", "comments": "hash", "groups": [{"pattern": "scope\\s+\"(?P<path>[^\"]+)\"[^\\n]*\\bdo"}], "file_checks": {"login": ["pipe_through[^\\n]*:require_user"]}}`), 0o644)
 	files := map[string]string{"lib/web/router.ex": "defmodule R do\n  use Web, :router\n  scope \"/app\", Web do\n    pipe_through [:browser, :require_user]\n    get \"/files/:id\", FileController, :show\n  end\nend\n"}
 	if got := find(t, files); len(got) != 0 {
 		t.Errorf("%v", got)

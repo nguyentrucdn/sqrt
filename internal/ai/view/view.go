@@ -3,6 +3,7 @@ package view
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,14 +112,19 @@ func (v *View) Opened() int {
 // Extra returns how many files were left out because there are too many.
 func (v *View) Extra() int { return v.extra }
 
-// Hidden returns how many lines of the opened files were changed to hide a secret.
-func (v *View) Hidden() (n int) {
+// Hidden returns how many lines of the opened files were changed to hide a secret, and the
+// files with the most.
+func (v *View) Hidden() (n int, files []string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	for name := range v.opened {
-		n += v.hid[name]
+		if v.hid[name] > 0 {
+			n += v.hid[name]
+			files = append(files, name)
+		}
 	}
-	return n
+	slices.SortFunc(files, func(a, b string) int { return cmp.Or(v.hid[b]-v.hid[a], strings.Compare(a, b)) })
+	return n, files
 }
 
 // visible writes out characters that a person would not see.

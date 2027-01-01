@@ -70,9 +70,11 @@ export SQRT_A_TOKEN=...  SQRT_B_TOKEN=...      # or SQRT_A_COOKIE, or SQRT_A_USE
 The first run writes `sqrt-access.json`: the routes it found and a guess of who may use each one. Correct it, set `confirmed` to `true`, and run again. It then opens user A's items as user B and as a stranger, and compares what comes back.
 
 - It only talks to apps on this computer and follows no redirects.
-- It only reads, but some apps change data on reading too. **Use a test database.** With `--allow-writes` it also tries changes that you wrote in the map. It never deletes.
-- Routes are found for Express, Next.js, Flask, FastAPI, Django, Spring, Rails, Laravel, ASP.NET and Go, and from OpenAPI files. For anything else, set up AI review or add routes by hand.
-- Everything it could not test is listed with the reason. "Not tested" is not "safe".
+- It only opens pages, and skips addresses that name an action, such as `/logout` or `/deleteAccount`. An app can still change data when a page is opened, so **use a test database**. With `--allow-writes` it also tries changes that you wrote in the map. It never sends a delete request.
+- A refusal counts only if it can show that the user is really logged in. Otherwise the route is listed as not tested.
+- Routes are found for Express, NestJS, Next.js (API routes, not pages), Flask, FastAPI, Django, Spring, Rails, Laravel, ASP.NET and Go, and from OpenAPI files. This reads the code as text, so unusual styles are missed. It names the places it noticed but could not follow. **Check the list against your own app.** For anything else, set up AI review or add routes by hand.
+- `checks_found` in the map is a hint, not proof that a check works.
+- Every route in the map that could not be tested is listed with the reason. That does not mean it is fine.
 
 ## How it protects you
 

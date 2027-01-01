@@ -4,16 +4,17 @@
   "needs": "(?:require\\(|from\\s+)['\"](?:express|fastify|koa-router|@koa/router|hono|restify|polka)['\"]",
   "routes": [
     {
-      "pattern": "(?m)(?i)\\b\\w*(?:app|router|routes?|server|api|fastify)\\w*\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`](?:\\s*,[^;\\n]*?\\b(?P<handler>\\w+(?:\\.\\w+)?)\\s*\\)\\s*;?\\s*$)?"
+      "pattern": "(?im)\\b(?P<on>\\w*(?:app|router|routes?|server|api|fastify)\\w*)\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(](?P<handler>\\w+(?:\\.\\w+)?)\\s*\\)\\s*;?\\s*$)?"
     },
     {
-      "pattern": "(?i)\\.route\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*\\)\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\b"
+      "pattern": "(?i)\\b(?P<on>\\w+)\\s*\\.route\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*\\)",
+      "chain": "(?i)\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\("
     }
   ],
   "parameter": ":(\\w+)(?:\\([^)]*\\))?\\??",
-  "mount": "\\.\\s*(?:use|register|route)\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(])?(?:(?P<name>[\\w$]+)|require\\(\\s*['\"](?P<file>[^'\"]+)['\"]\\s*\\))(?:\\.\\w+)*\\s*\\)",
+  "mount": "(?P<on>\\w+)\\s*\\.\\s*(?:use|register|route)\\(\\s*(?:['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,)?(?:[^;\\n]*?[\\s,(])?(?:(?P<name>[\\w$]+)|require\\(\\s*['\"](?P<file>[^'\"]+)['\"]\\s*\\))(?:\\.\\w+)*\\s*\\)\\s*;?[ \\t]*(?:\\n|$)",
   "import": "(?:(?:const|let|var)\\s+\\{?\\s*(?P<name>[\\w$]+)[^=\\n]*=\\s*require\\(\\s*|import\\s+\\{?\\s*(?P<name2>[\\w$]+)[^'\"\\n]*from\\s+)['\"](?P<file>\\.[^'\"]+)['\"]",
-  "handler": "(?:function\\s+NAME\\b|(?:const|let|var|exports\\.|static\\s+|async\\s+)\\s*NAME\\s*(?:=|\\()|\\.NAME\\s*=|^\\s+(?:async\\s+)?NAME\\s*\\()",
+  "handler": "(?:function\\s+NAME\\b|(?:const|let|var)\\s+NAME\\s*=|(?:^|\\s)(?:module\\.)?exports\\.NAME\\s*=|^\\s+(?:static\\s+)?(?:async\\s+)?NAME\\s*\\([^)]*\\)\\s*\\{|^\\s+NAME\\s*[:=]\\s*(?:async\\b|function\\b|\\())",
   "before": 0,
   "after": 25,
   "checks": {
@@ -36,15 +37,19 @@
   },
   "file_checks": {
     "login": [
-      "(?im)^\\s*\\w*router\\w*\\.use\\(\\s*(?:\\w+\\.)?\\w*(?:auth|login|session|token|jwt)\\w*"
+      "(?i)(?P<on>\\w+)\\s*\\.\\s*(?:use|addHook|all)\\(\\s*(?:['\\\"`](?:/?\\*|onRequest|preHandler)['\\\"`]\\s*,\\s*)?(?:\\w+\\.)?(?:\\w*(?:require|ensure|check|verify|must|is)_?(?:auth|login|logged|user|session|token|jwt)\\w*|(?:auth|authenticate|authMiddleware|authGuard|protect|protected)\\b(?:\\.\\w+)?)\\s*[,()]"
     ],
     "admin": [
-      "(?im)^\\s*\\w*router\\w*\\.use\\([^)\\n]*admin"
+      "(?i)(?P<on>\\w+)\\s*\\.\\s*(?:use|addHook|all)\\(\\s*(?:['\\\"`](?:/?\\*|onRequest|preHandler)['\\\"`]\\s*,\\s*)?(?:\\w+\\.)?\\w*(?:require|ensure|is|only|check)_?admin\\w*"
     ]
   },
-  "app_checks": {
-    "login": [
-      "(?im)^\\s*app\\.use\\(\\s*(?:\\w+\\.)?(?:require|ensure|check|verify)_?(?:auth|login)\\w*"
-    ]
-  }
+  "app_checks": {},
+  "comments": "c",
+  "skip": "(?i)\\b\\w*(?:api|client|http|axios)\\w*\\s*\\.\\s*(?:get|post|put|patch|delete)\\s*\\(\\s*['\"`][^'\"`]*['\"`]\\s*(?:,\\s*\\{|\\))",
+  "groups": [
+    {
+      "pattern": "(?P<on>\\w+)\\s*\\.\\s*(?:use|route)\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(])?(?P<name>[\\w$]+)\\s*\\)"
+    }
+  ],
+  "router": "(?i)\\bRouter\\(|new\\s+(?:Koa)?Router\\b"
 }
