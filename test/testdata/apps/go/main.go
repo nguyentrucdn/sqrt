@@ -78,19 +78,18 @@ func main() {
 	http.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
 		rows := 0
-		if bad { // as if the term were concatenated into SQL
-			switch {
-			case strings.Contains(q, "'1'='1") || strings.Contains(q, "1=1"):
-				rows = 9
-			case strings.Contains(q, "'1'='2") || strings.Contains(q, "1=2"):
+		if bad {
+			// As if the term were concatenated into SQL with AND: an always-true
+			// condition keeps the normal result, an always-false one removes it.
+			if strings.Contains(q, "'1'='2") || strings.Contains(q, "1=2") {
 				rows = 0
-			default:
+			} else {
 				rows = 1
 			}
-		} else if q == "tea" { // a fixed query treats the term literally
+		} else if q == "tea" { // a fixed query treats the whole term literally
 			rows = 1
 		}
-		w.Write([]byte(strings.Repeat("<li>result</li>", rows) + "<p>done</p>"))
+		w.Write([]byte(strings.Repeat("<li>a matching result row</li>", rows) + "<p>done</p>"))
 	})
 
 	// B4: a message reflected into the page.

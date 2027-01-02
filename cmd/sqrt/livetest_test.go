@@ -17,14 +17,12 @@ import (
 // shopWithSQLi answers a search where the query is put straight into a "query".
 func shopWithSQLi(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
-	switch {
-	case strings.Contains(q, "1'='1") || strings.Contains(q, "1=1"):
-		fmt.Fprint(w, strings.Repeat("<li>result</li>", 50))
-	case strings.Contains(q, "1'='2") || strings.Contains(q, "1=2"):
-		fmt.Fprint(w, "<p>no results</p>")
-	default:
-		fmt.Fprint(w, "<li>result</li>")
+	// AND semantics: an always-false condition removes the normal result.
+	if strings.Contains(q, "1'='2") || strings.Contains(q, "1=2") {
+		fmt.Fprint(w, "none")
+		return
 	}
+	fmt.Fprint(w, strings.Repeat("<li>a matching product row</li>", 3))
 }
 
 func runTest(t *testing.T, dir string, stdin string, talks bool, args ...string) (int, string, string) {

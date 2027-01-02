@@ -3,6 +3,8 @@ package attack
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,16 +61,16 @@ func attacked(r Request, name string) string {
 }
 
 func TestSQLInjection(t *testing.T) {
-	// A vulnerable app: a true condition returns many rows, a false one none.
+	// A vulnerable app: with AND, a true condition gives the normal answer and a false
+	// one gives nothing, as a real boolean-blind injection does.
+	rows := strings.Repeat("row ", 40)
 	vuln := func(r Request) Reply {
 		a := attacked(r, "q")
 		switch {
-		case strings.Contains(a, "1'='1") || strings.Contains(a, "1=1") || strings.Contains(a, "'1'='1"):
-			return html(200, strings.Repeat("row ", 200))
-		case strings.Contains(a, "1'='2") || strings.Contains(a, "1=2") || strings.Contains(a, "'1'='2"):
+		case strings.Contains(a, "1'='2") || strings.Contains(a, "1=2"):
 			return html(200, "")
-		default:
-			return html(200, "row row")
+		default: // the normal term, and any always-true condition
+			return html(200, rows)
 		}
 	}
 	found, _ := run(t, q("q"), "tea", vuln)
@@ -93,13 +95,15 @@ func TestSQLInjection(t *testing.T) {
 }
 
 func TestCommandInjection(t *testing.T) {
+	calc := regexp.MustCompile(`expr (\d+) \\\* (\d+)`)
 	vuln := func(r Request) Reply {
 		a := attacked(r, "q")
-		out := a
-		if i := strings.Index(a, "expr 7 \\* 13"); i >= 0 {
-			out = "result: 91"
+		if m := calc.FindStringSubmatch(a); m != nil {
+			x, _ := strconv.Atoi(m[1])
+			y, _ := strconv.Atoi(m[2])
+			return html(200, "result: "+strconv.Itoa(x*y))
 		}
-		return html(200, "ran "+out)
+		return html(200, "ran nothing")
 	}
 	if found, _ := run(t, q("q"), "x", vuln); has(found, "B2") != model.Confirmed {
 		t.Errorf("command: %q", ids(found))
@@ -130,11 +134,17 @@ func TestCommandDelay(t *testing.T) {
 }
 
 func TestTemplateInjection(t *testing.T) {
+	tmpl := regexp.MustCompile(`(\d+)\*(\d+)`)
 	vuln := func(r Request) Reply {
 		a := attacked(r, "q")
-		for _, open := range []string{"${7*13}", "{{7*13}}", "<%=7*13%>", "#{7*13}", "${{7*13}}"} {
-			a = strings.ReplaceAll(a, open, "91")
-		}
+		a = tmpl.ReplaceAllStringFunc(a, func(e string) string {
+			m := tmpl.FindStringSubmatch(e)
+			x, _ := strconv.Atoi(m[1])
+			y, _ := strconv.Atoi(m[2])
+			return strconv.Itoa(x * y)
+		})
+		// strip the surrounding template punctuation so the raw syntax is gone
+		a = strings.NewReplacer("${", "", "}", "", "{{", "", "}}", "", "<%=", "", "%>", "", "#{", "").Replace(a)
 		return html(200, "Hello "+a)
 	}
 	if found, _ := run(t, q("q"), "x", vuln); has(found, "B3") != model.Confirmed {
@@ -196,20 +206,12 @@ func TestServerSideRequest(t *testing.T) {
 	}
 }
 
-func TestHeaderInjection(t *testing.T) {
-	vuln := func(r Request) Reply {
-		h := http.Header{"Content-Type": {"text/html"}}
-		region := r.Headers["X-Region"]
-		if name, val, ok := strings.Cut(region, "\r\n"); ok {
-			_ = name
-			if k, v, ok := strings.Cut(val, ": "); ok {
-				h.Set(k, v) // the app copies the input into a header
-			}
-		}
-		return Reply{Status: 200, Headers: h}
-	}
-	if found, _ := run(t, access.Input{Name: "X-Region", Place: "header"}, "eu", vuln); has(found, "B10") != model.Confirmed {
-		t.Errorf("header: %q", ids(found))
+// B10 header injection cannot be sent through the real client, so it is reported as not tested.
+func TestHeaderInjectionNotTested(t *testing.T) {
+	plain := func(r Request) Reply { return html(200, "ok") }
+	found, not := run(t, access.Input{Name: "X-Region", Place: "header"}, "eu", plain)
+	if has(found, "B10") != "" || not["B10"] == "" {
+		t.Errorf("B10 should be not-tested: %q %v", ids(found), not)
 	}
 }
 
@@ -256,5 +258,50 @@ func TestSetPlacesInput(t *testing.T) {
 	s := Spot{Base: base, In: access.Input{Name: "q", Place: "json"}}
 	if r := s.set("NEW"); !strings.Contains(string(r.Body), `"q":"NEW"`) || !strings.Contains(string(r.Body), `"keep":1`) {
 		t.Errorf("json: %s", r.Body)
+	}
+}
+
+// A safe app whose page merely contains "91" must not be called command/template injection.
+func TestNoFalseCommandOrTemplate(t *testing.T) {
+	static := func(r Request) Reply { return html(200, "Order #1991, total 91.00 EUR, since 2019") }
+	found, _ := run(t, q("q"), "x", static)
+	if has(found, "B2") != "" || has(found, "B3") != "" {
+		t.Errorf("static 91 page flagged: %q", ids(found))
+	}
+}
+
+// SQL injection is CONFIRMED only when the true condition looks like the normal page
+// and the false one diverges. An app that just answers differently is not enough.
+func TestSQLNeedsBaseline(t *testing.T) {
+	// true condition returns a big page unlike the normal one: not proof of SQLi.
+	odd := func(r Request) Reply {
+		a := attacked(r, "q")
+		switch {
+		case strings.Contains(a, "1'='1") || strings.Contains(a, "1=1"):
+			return html(200, strings.Repeat("x", 800))
+		case strings.Contains(a, "1'='2") || strings.Contains(a, "1=2"):
+			return html(200, "")
+		default:
+			return html(200, "row row")
+		}
+	}
+	if found, _ := run(t, q("q"), "tea", odd); has(found, "B1") != "" {
+		t.Errorf("true unlike normal must not confirm: %q", ids(found))
+	}
+}
+
+// A slow app whose time does not grow with the payload is not a time-based injection.
+func TestSlowAppIsNotTimed(t *testing.T) {
+	calls := 0
+	varying := func(r Request) Reply {
+		calls++
+		d := 2600 * time.Millisecond
+		if calls%4 == 0 {
+			d = 10 * time.Millisecond // one quick answer among slow ones
+		}
+		return Reply{Status: 200, Took: d}
+	}
+	if found, _ := run(t, q("q"), "x", varying); has(found, "B2") != "" {
+		t.Errorf("slow app flagged as timed: %q", ids(found))
 	}
 }

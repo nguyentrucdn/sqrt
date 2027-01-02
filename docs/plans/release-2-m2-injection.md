@@ -20,13 +20,13 @@
 
 | Class | Attack | CONFIRMED when | LIKELY when |
 |---|---|---|---|
-| B1 SQL/NoSQL | a condition true, one false, a value that errors | true and false answers differ the same way twice, or a 3s delay follows the input twice | a database error appears |
+| B1 SQL/NoSQL | a true and a false condition joined with AND, and a value that errors | the true condition gives the normal answer and the false one differs, twice | a database error appears |
 | B2 command | `;expr 7*13` and a short sleep | `91` appears where it was not in the input, or the delay follows the input twice | — |
 | B3 template/code | `${7*13}`, `{{7*13}}`, `<%=7*13%>` | `91` appears and the raw text does not | — |
 | B4 XSS | a marker with `<>"'` | never (no browser) | the marker comes back unescaped where a browser would run it |
 | B6 path traversal | `../` steps to a standard read-only file | a known line of that file appears | — |
 | B7 SSRF | a one-time `http://127.0.0.1:PORT/ID` (local app only) | the listener is reached with that ID | the input names a URL and the answer changes with it |
-| B10 header | a value with `\r\n` and a marker header | the marker returns as a response header | — |
+| B10 header | not sent: the standard HTTP client rejects the line break this needs | — (NOT TESTED) | — |
 | B12 open redirect | an outside address in redirect-shaped inputs | a 3xx answer sends the visitor there | — |
 
 `B9` (XXE) needs an XML body, so it waits for milestone 5 with the change tests.
@@ -68,8 +68,18 @@ func (l *Listener) Close() error
 - `sqrt test` requires `--app` for now. Finding inputs by crawling pages is a later milestone.
 - A form or JSON input is skipped with a clear note unless the route is `reads_only`, because a body can change data.
 - Ordering inputs a code rule already suspects first, and merging a proved suspicion with the code finding into one, are deferred to the reports milestone. For now every input is tested and a proved injection is its own finding.
+- Header injection (B10) is reported NOT TESTED, because the standard HTTP client will not send a line break in a header, and query or body placements percent-encode it. The review confirmed a real client cannot send it.
 - The callback listener binds `127.0.0.1` only. A server cannot reach it, so B7 there is NOT TESTED, not LIKELY.
 - The live samples are in the Go app (B1, B4, B6, B12 and the B7 callback), run vulnerable and fixed. The probes are black-box HTTP and do not depend on the app's language, unlike route discovery, so one real app proves them; the other four sample apps keep their access-test samples.
+
+## Review result
+
+An independent review found 1 critical, 2 important and 4 minor problems. All are fixed, each with a test that failed first:
+
+- **Critical:** command and template injection were confirmed whenever the page merely contained the number 91. Now each run uses two random numbers and requires their product to be absent from the normal answer.
+- **Important:** SQL injection now uses AND conditions and requires the true condition to match the normal answer and the false one to differ, which matches the evidence it reports.
+- **Important:** header injection (B10) cannot be sent through the standard HTTP client, so it is reported NOT TESTED rather than claimed.
+- **Minor:** path traversal through a path segment is no longer escaped away; the time-based command check now needs the delay on top of the app's measured normal time; and the plan and accuracy figures were corrected to match the code.
 
 ## Review focus
 

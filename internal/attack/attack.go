@@ -49,6 +49,30 @@ type Spot struct {
 	Value string       // its normal value, if known
 }
 
+// setFile is like set, but a path segment keeps its slashes, so a traversal payload
+// such as ../../etc/passwd is sent whole.
+func (s Spot) setFile(value string) Request {
+	if s.In.Place != "path" {
+		return s.set(value)
+	}
+	r := s.set(s.Value) // a normal request, then swap the raw segment
+	clean, raw, hasQuery := strings.Cut(r.Path, "?")
+	parts := strings.Split(clean, "/")
+	at := len(parts) - 1
+	for i, p := range parts {
+		if p == s.Value && s.Value != "" {
+			at = i
+			break
+		}
+	}
+	parts[at] = value
+	r.Path = strings.Join(parts, "/")
+	if hasQuery {
+		r.Path += "?" + raw
+	}
+	return r
+}
+
 // set returns the normal request with this input changed to value.
 func (s Spot) set(value string) Request {
 	r := s.Base
@@ -158,6 +182,13 @@ func skip(id, why string) *model.Finding { return &model.Finding{Class: skipClas
 
 var probes = []probe{sqlInjection, commandInjection, templateInjection, reflectedXSS, pathTraversal, serverSideRequest, headerInjection, openRedirect}
 
+// headerInjection (B10) cannot be sent through the standard HTTP client, which rejects
+// line breaks in header values, and query or body placements percent-encode them. So it
+// is reported as not tested rather than claimed.
+func headerInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.Finding {
+	return skip("B10", "header injection: the standard HTTP client will not send the line break this test needs")
+}
+
 // hget returns a response header, matching the name without regard to case.
 func hget(h map[string][]string, key string) string {
 	for k, v := range h {
@@ -198,24 +229,30 @@ func finding(class, id, title string, conf model.Confidence, sev model.Level, ev
 		Evidence: evidence, Why: why, Fix: fix, Producer: "attack"}
 }
 
-// delayed reports whether a value that asks for an n-second delay makes the app wait,
-// twice, while the normal request stays quick.
-func delayed(ctx context.Context, send Send, s Spot, payload func(sec int) string, quick time.Duration) bool {
-	const wait = 3 * time.Second
+// delayed reports whether a value that asks for a 3-second delay makes the app wait that
+// much longer than normal, twice. The extra time must be on top of the app's normal
+// time, so a slow app is not mistaken for a time-based injection.
+func delayed(ctx context.Context, send Send, s Spot, payload func(sec int) string, normal time.Duration) bool {
+	const extra = 2500 * time.Millisecond
 	for range 2 {
 		slow := send(ctx, s.set(payload(3)))
-		if slow.Err != nil || slow.Took < wait-500*time.Millisecond {
-			return false
-		}
-		if quick > wait/2 { // the app itself is slow; a delay proves nothing
+		if slow.Err != nil || slow.Took < normal+extra {
 			return false
 		}
 	}
 	return true
 }
 
+// normalTime measures the app's normal answer time, taking the slowest of a few tries
+// so that one quick answer does not make a slow app look fast.
 func normalTime(ctx context.Context, send Send, s Spot) time.Duration {
-	return send(ctx, s.Base).Took
+	var most time.Duration
+	for range 3 {
+		if d := send(ctx, s.Base).Took; d > most {
+			most = d
+		}
+	}
+	return most
 }
 
 // parseQuery is url.ParseQuery, for tests in this package.

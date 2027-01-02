@@ -88,7 +88,7 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 | B12 open redirect | Yes | Yes |
 | B7 server-side request | Yes | Yes |
 
-The probes are black-box HTTP and do not depend on the app's language. Command and template injection (B2, B3) and header injection (B10) are covered by unit tests, not yet by a live sample. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
+The probes are black-box HTTP and do not depend on the app's language. Command and template injection (B2, B3) are covered by unit tests, not yet by a live sample. Header injection (B10) is reported as NOT TESTED: the standard HTTP client will not send the line break it needs. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
 
 ## Known gaps
 
