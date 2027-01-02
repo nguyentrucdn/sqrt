@@ -3,6 +3,7 @@ package engine
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -31,7 +33,10 @@ const (
 	runTimeout  = 10 * time.Minute
 )
 
-var maxOutput = 50 << 20 // bytes kept from each of stdout and stderr
+var (
+	maxOutput   = 50 << 20 // bytes kept from each of stdout and stderr
+	maxUnpacked = maxDownload
+)
 
 // Manager keeps engines in Dir.
 type Manager struct {
@@ -77,7 +82,11 @@ func (m Manager) Install(ctx context.Context, p Pin) error {
 			return err
 		}
 		program := filepath.Join(work, "program")
-		if err := unpack(file, p.Name, program); err != nil {
+		open := unpack
+		if strings.HasSuffix(p.URL, ".zip") {
+			open = unzip
+		}
+		if err := open(file, p.Name, program); err != nil {
 			return err
 		}
 		file = program
@@ -127,6 +136,43 @@ func unpack(archive, member, dest string) error {
 	}
 }
 
+// unzip copies one file out of a verified .zip. Names in the archive never become
+// paths: the file is found by its exact name and written to dest.
+func unzip(archive, member, dest string) error {
+	z, err := zip.OpenReader(archive)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	var found *zip.File
+	for _, f := range z.File {
+		if f.Name != member {
+			continue
+		}
+		if found != nil {
+			return fmt.Errorf("%s is in its archive twice", member)
+		}
+		found = f
+	}
+	if found == nil || !found.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file in its archive", member)
+	}
+	r, err := found.Open()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, io.LimitReader(r, int64(maxUnpacked)+1)) // the size in the archive may be false
+	if err == nil && n > int64(maxUnpacked) {
+		err = fmt.Errorf("%s is too large", member)
+	}
+	return errors.Join(err, out.Close())
+}
+
 func verify(path, name, want string) error {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -144,6 +190,15 @@ func verify(path, name, want string) error {
 		return fmt.Errorf("%s: %w", name, ErrChecksum)
 	}
 	return nil
+}
+
+// Program checks an installed engine and returns where it is, for a caller that
+// runs it in its own way.
+func (m Manager) Program(p Pin) (string, error) {
+	if err := verify(m.path(p), p.Name, p.SHA256); err != nil {
+		return "", err
+	}
+	return m.path(p), nil
 }
 
 // Run verifies and runs an engine in workdir, without the user's environment.

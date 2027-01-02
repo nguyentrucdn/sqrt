@@ -7,7 +7,7 @@ import "fmt"
 type Pin struct {
 	Name, Version, URL string
 	SHA256             string // of the program itself
-	Archive            string // SHA-256 of the .tar.gz holding it, if any
+	Archive            string // SHA-256 of the .tar.gz or .zip holding it, if any
 	MB                 int    // download size
 }
 
@@ -17,6 +17,7 @@ const (
 	GitleaksVersion = "8.30.1"
 	ZizmorVersion   = "1.33.1"
 	OpengrepVersion = "2.2.0"
+	NucleiVersion   = "3.11.1" // never below 3.10.0, which fixed five published flaws
 )
 
 type build struct {
@@ -56,8 +57,22 @@ var tools = []tool{
 	}},
 }
 
+// nuclei is not in tools, because nothing else may depend on it. Run it only through
+// internal/seal, never with Run.
+var nuclei = tool{"nuclei", NucleiVersion, "https://github.com/projectdiscovery/nuclei/releases/download/v" + NucleiVersion + "/", 47, map[string]build{
+	"darwin_amd64": {"nuclei_" + NucleiVersion + "_macOS_amd64.zip", "210c3a197ff53659af7905e2363391664c41755d0569a0ab0566e9884b811ad1", "75c47ce11e9dbd4288a1c895ed85e3c4df9f4acb8237d6d178da6dccd1628f2a"},
+	"darwin_arm64": {"nuclei_" + NucleiVersion + "_macOS_arm64.zip", "f427ae885dcd60be25cf27c34a416ef18a803b29e153d5568057d7b6012a454d", "7d7e291addd1fc29a9bf8d089afe878a9799b20229cbea2fb1693fc40fd4c5f0"},
+	"linux_amd64":  {"nuclei_" + NucleiVersion + "_linux_amd64.zip", "c49588140f357cbdddd5436dec11201953a4c5390faeec90777f9ee2cfd70251", "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6"},
+	"linux_arm64":  {"nuclei_" + NucleiVersion + "_linux_arm64.zip", "f27098e0be0cc370af52274611608ad61896d7f0a024e35b136327d39e725477", "8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07"},
+}}
+
+// Nuclei returns the pinned file of Nuclei for a platform. It is optional.
+func Nuclei(goos, goarch string) (Pin, error) { return pinIn([]tool{nuclei}, "nuclei", goos, goarch) }
+
 // PinFor returns the pinned file of an engine for a platform.
-func PinFor(name, goos, goarch string) (Pin, error) {
+func PinFor(name, goos, goarch string) (Pin, error) { return pinIn(tools, name, goos, goarch) }
+
+func pinIn(tools []tool, name, goos, goarch string) (Pin, error) {
 	platform := goos + "_" + goarch
 	for _, t := range tools {
 		if b, ok := t.builds[platform]; ok && t.name == name {
