@@ -111,7 +111,7 @@ export SQRT_A_TOKEN=...                       # optional, for routes behind a lo
 ./bin/sqrt test --app ./my-app --url http://localhost:3000
 ```
 
-The first run writes `sqrt-access.json` with the routes and the inputs it found. Check it, add any inputs that are missing, then run again.
+The first run writes `sqrt-access.json` with the routes and the inputs it found. Inputs come from the code (query, path, body, header and cookie, for the frameworks above) and from OpenAPI or Swagger files, with their example values where given. Check it, add any inputs that are missing, then run again.
 
 - It proves a server you control the same way as the access test: on this computer it asks once; on a test server you place a proof file. It keeps the same speed and request limits.
 - By default it sends only page reads (GET and HEAD). Injection into a request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`. Otherwise each of its inputs is listed as not tested, also with `--allow-changes`.

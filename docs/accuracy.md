@@ -81,7 +81,7 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 `sqrt test` sends harmless attacks to a running app. We wrote a small shop in five languages, each with a vulnerable and a fixed version, and ran the real program on all ten. Run `go test -tags apps ./test -run LiveOnRealApps` to repeat this.
 
 - **Found** and **missed** are about the vulnerable version. **Found (L)** means LIKELY. Otherwise it is CONFIRMED.
-- **No fixed version was flagged**, for any class in any language.
+- **No fixed version was flagged for any injection or access class.** Every app, the fixed ones too, gets one LOW finding for missing browser-protection headers (C2, note 5), because the shops do not set those headers. That is a true observation, not a false alarm.
 - **n/a**: the standard library has nothing that fits, or sqrt has no check for that language.
 - A run without `--allow-changes` left the memory and files of every shop unchanged.
 
@@ -103,20 +103,22 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 | A10 skipped step (`--allow-changes`) | Found | Found | Found | Found | Found |
 | C1 debug page | Found | n/a | n/a | Found ¹ | n/a |
 | C2 open CORS, cookie login | Found | Found | Found | Found | Found |
+| C2 missing security headers ⁵ | Found | Found | Found | Found | Found |
 | C3 public `.git` and `.env` | Found | Found | Found | Found | Found |
-| C6 stack trace in an error | Found (L) | **Missed** ⁴ | Found (L) | Found (L) | **Missed** ⁴ |
+| C6 stack trace in an error | Found (L) | Found (L) | Found (L) | Found (L) | **Missed** ⁴ |
 | H3 forged webhook (`--allow-changes`) | Found | Found | Found | Found | Found |
 
 1. **A stand-in, not the real thing.** Go, Java and Ruby have no database in their standard library, so a small program reads the condition of the query. JavaScript and Python use real SQLite. The Java debug page imitates Spring Actuator.
 2. Go templates cannot multiply, and sqrt asks for a multiplication.
 3. The field is called `passwordHash` or `password_digest`. sqrt knows only names such as `password`.
-4. sqrt does not recognise the usual form of these stack traces.
+4. In Ruby, sqrt does not recognise the usual form of this stack trace. It now reads the JavaScript one.
+5. Missing `X-Content-Type-Options`, frame protection, and on https `Strict-Transport-Security`. One LOW finding for each app, seen twice, on an HTML page. It is reported whether the app is otherwise vulnerable or not.
 
 **Other limits these shops showed**
 
 - **An app that answers strange input with error 500 stops the run early.** sqrt protects the app by stopping after too many failures, so the report is INCOMPLETE. The C6 page therefore has a run of its own.
 - On a route with several inputs, only the input under test gets its example value. An app that needs the others may answer with an error, and a flaw can be missed.
-- Not built yet: the delay test for B1, using an old session after logout (A7), and missing protection headers (C2).
+- Not built yet: the delay test for B1, and using an old session after logout (A7).
 - C1 and C3 with Nuclei (3 of 30 checks, macOS only) were tried on the Go shop only. They were found (LIKELY), and the fixed version was quiet.
 
 **Writing the shops found eight mistakes in sqrt, now fixed.** It missed SQL injection when the route's example was not part of its path, inside `LIKE '%...%'`, and when answers were short. It called a flaw LIKELY if a database error appeared, without trying the proof. It missed files when the app was more than 6 folders deep, and stack traces caused by its own tests. It also gave two false alarms: text that is not HTML (B4), and a redirect to the app's own "you are leaving" page (B12).
@@ -129,6 +131,25 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 - "Already done" is recognised in English only. Without `becomes`, an app that answers a repeated payment with 409 and other words can look like one that refuses a skipped step. Login steps are recognised by common English paths.
 
 Header injection (B10) is reported as NOT TESTED: the standard HTTP client will not send the line break it needs. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
+
+
+## Two practice apps with published flaws
+
+The samples above are ours, so they show the probes work, not how often they are right on real code. To check against software we did not write, we ran sqrt on two well-known deliberately-vulnerable apps, each sealed on this computer so it could reach nothing but the test, with no access to our files and no internet. sqrt built its own map and inputs; we gave it a login token from a normal account. These are vulnerable-on-purpose apps, so "found" is the point; the value is that it found real flaws without hand-written inputs, and that the fixed build stayed quiet.
+
+**OWASP Juice Shop 20.5.0** (MIT), a large Node/Express shop. One run as a logged-in user, 446 requests:
+
+- **CONFIRMED:** SQL injection in the product search (B1), and an unsigned or changed token accepted on five routes (A7).
+- **LIKELY:** a secret-shaped field in an answer (A5), over-shared CORS on five routes (C2), and a stack trace in an error (C6).
+- CORS is LIKELY, not CONFIRMED, because this app logs in with a bearer token, which a browser would not send from another site. On an app that logs in with a cookie, the same flaw is CONFIRMED. This is the rule working on real code.
+- Juice Shop rebuilds its database when it starts, and it carries deliberately-vulnerable example code that sqrt reads as routes, so a run also lists many routes as not tested.
+
+**VAmPI** (erev0s, MIT), a small Flask API with a switch for a vulnerable or a fixed build:
+
+- **Vulnerable build:** SQL injection CONFIRMED in the user lookup (B1). 122 requests.
+- **Fixed build:** nothing reported. 124 requests. This is the pair that matters for false alarms: the same test, the same inputs, no finding on the fixed build.
+
+We did not measure how many of each app's known flaws sqrt misses; that needs a labelled list of every flaw, which we have not built. So read this as evidence that the tests fire on real code and that the fixed build is quiet, not as a hit rate.
 
 ## Known gaps
 
