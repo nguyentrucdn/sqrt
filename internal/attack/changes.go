@@ -227,6 +227,9 @@ func attemptLimit(ctx context.Context, send Send, l *access.LoginSteps, userB st
 		}
 		statuses = append(statuses, r.Status)
 	}
+	if statuses[0] == 404 {
+		return nil, "the login route answered 404 for every attempt; check login.path in the map"
+	}
 	// A lockout or slow-down shows as a different or 429 answer later on.
 	for _, s := range statuses {
 		if s != statuses[0] || s == 429 || s >= 500 {
