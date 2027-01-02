@@ -108,7 +108,7 @@ func TestTestCommandLeavesActionsAlone(t *testing.T) {
 			t.Errorf("%s was opened %d times", p, n)
 		}
 	}
-	if strings.Count(out, "opening it changes something") != 3 {
+	if !strings.Contains(out, "opening it changes something:\n    GET /logout, GET /account/delete/{id}, GET /do/{what}\n") {
 		t.Errorf("skipped routes must be named: %s", out)
 	}
 	if cookies == 0 {

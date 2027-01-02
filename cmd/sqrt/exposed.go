@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"sqrt/internal/access"
+	"sqrt/internal/attack"
 	"sqrt/internal/engine"
 	"sqrt/internal/guard"
 	"sqrt/internal/model"
@@ -68,7 +69,11 @@ func (a app) setupNuclei(ctx context.Context, stdout io.Writer) error {
 // runNuclei adds what Nuclei finds, without a login, and says what it could not test.
 func (c attackTest) runNuclei(ctx context.Context, out model.Sink) {
 	skip := func(why string) {
-		out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: "more exposed files and debug pages: " + why})
+		out.AddCoverage(model.Coverage{Part: model.NotTested, Status: model.Skipped, Detail: "more exposed files and debug pages: " + why})
+	}
+	if c.client.Stopped() != nil || ctx.Err() != nil {
+		skip(attack.Ended(ctx))
+		return
 	}
 	if c.nuclei == nil {
 		skip(addNuclei)
@@ -76,7 +81,7 @@ func (c attackTest) runNuclei(ctx context.Context, out model.Sink) {
 	}
 	var mu sync.Mutex // Nuclei asks for more than one page at once
 	found, not, err := c.nuclei(ctx, func(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (guard.AppReply, error) {
-		r, err := c.client.Send(ctx, method, path, headers, body, max)
+		r, err := c.client.SendGuess(ctx, method, path, headers, body, max)
 		mu.Lock()
 		defer mu.Unlock()
 		c.log(fmt.Sprintf("%-5s %s: %d", method, access.WithoutQuery(path), r.Status))
@@ -84,7 +89,7 @@ func (c attackTest) runNuclei(ctx context.Context, out model.Sink) {
 	})
 	switch {
 	case ctx.Err() != nil:
-		skip("the run was interrupted")
+		skip(attack.Ended(ctx))
 		return
 	case errors.Is(err, engine.ErrNotInstalled):
 		skip(addNuclei)
@@ -93,10 +98,21 @@ func (c attackTest) runNuclei(ctx context.Context, out model.Sink) {
 		skip("Nuclei could not be sealed, which works only on macOS so far, so it was not run")
 		return
 	case errors.Is(err, seal.ErrUnavailable):
-		skip("Nuclei could not be sealed on this computer, so it was not run")
+		why := "Nuclei could not be sealed on this computer, so it was not run"
+		var reason seal.Reason
+		if errors.As(err, &reason) {
+			why += ": " + reason.Error()
+		}
+		skip(why)
 		return
-	case err != nil:
-		skip("Nuclei gave no result: " + err.Error())
+	case errors.Is(err, engine.ErrChecksum):
+		skip("the installed Nuclei is not the expected file, so it was not run. To install it again: sqrt setup --nuclei")
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		skip("Nuclei took too long, so its results were not used")
+		return
+	case err != nil: // not quoted, because it can hold paths and text from others
+		skip("Nuclei gave no usable result")
 		return
 	}
 	for _, f := range found {
@@ -110,11 +126,16 @@ func (c attackTest) runNuclei(ctx context.Context, out model.Sink) {
 	for _, why := range slices.Sorted(maps.Keys(checks)) {
 		skip(why + " (" + strings.Join(checks[why], ", ") + ")")
 	}
-	detail := "looked for known exposed files and debug pages with nuclei " + engine.NucleiVersion
+	status, detail := model.Completed, "looked for known exposed files and debug pages with nuclei "+engine.NucleiVersion
 	if len(not) > 0 {
-		detail += fmt.Sprintf(". %d could not be judged", len(not))
+		detail += fmt.Sprintf(". %d of %d checks could not be judged", len(not), nuclei.Total())
 	}
-	out.AddCoverage(model.Coverage{Part: "exposed files", Status: model.Completed, Detail: detail})
+	if c.client.Stopped() != nil {
+		status, detail = model.Skipped, detail+", and the run was stopped"
+	} else if len(not) >= nuclei.Total() {
+		status = model.Skipped
+	}
+	out.AddCoverage(model.Coverage{Part: "exposed files", Status: status, Detail: detail})
 }
 
 const addNuclei = "Nuclei is not installed. To add it: sqrt setup --nuclei"

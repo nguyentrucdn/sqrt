@@ -67,7 +67,7 @@ func TestNucleiThatDidNotRunIsNotTested(t *testing.T) {
 		"missing":       {nil, "sqrt setup --nuclei"},
 		"not installed": {failing(fmt.Errorf("nuclei: %w", engine.ErrNotInstalled)), "sqrt setup --nuclei"},
 		"no seal":       {failing(seal.ErrUnavailable), "could not be sealed"},
-		"failed":        {failing(errors.New("nuclei failed with code 3")), "code 3"},
+		"failed":        {failing(errors.New("nuclei failed with code 3")), "no usable result"},
 	} {
 		out, _ := testWithNuclei(t, c.run)
 		if !strings.Contains(out, c.want) || !strings.Contains(strings.ToLower(out), "not tested") {
