@@ -52,7 +52,7 @@ type AppClient struct {
 	health  health
 	good    *page // the first page that worked
 	missing int   // the status for an address that the app cannot have; 0 if not asked
-	remote  bool // needs a proof
+	remote  bool  // needs a proof
 	proof   Proof
 	proved  time.Time
 }

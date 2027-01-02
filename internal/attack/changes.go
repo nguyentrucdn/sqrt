@@ -111,6 +111,7 @@ func writes(method string) bool {
 // touched only at the very end. tested counts the tests that reached a verdict.
 func RunChanges(ctx context.Context, send Send, ch Changes) (found []model.Finding, notTested map[string]string, tested int) {
 	notTested = map[string]string{}
+	send, ended := watch(send)
 	sent := map[string]bool{}
 	maps.Copy(sent, ch.Sent)
 	tell := func(ctx context.Context, r Request) Reply {
@@ -120,11 +121,13 @@ func RunChanges(ctx context.Context, send Send, ch Changes) (found []model.Findi
 	run := func(name, at string, test func() (*model.Finding, string)) {
 		var f *model.Finding
 		why := ""
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && ended() == "" {
 			f, why = test()
 		}
 		if f == nil && ctx.Err() != nil {
-			why = "the run was interrupted before this test finished"
+			why = interrupted
+		} else if f == nil && ended() != "" {
+			why = ended()
 		}
 		switch {
 		case f != nil:
