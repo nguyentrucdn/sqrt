@@ -193,11 +193,15 @@ func Ended(ctx context.Context) string {
 // Run tries every probe on one spot. notTested names classes skipped here, with a reason.
 func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Finding, notTested map[string]string) {
 	notTested = map[string]string{}
+	if s.Value != "" && s.In.Place != "path" && len(s.Base.Body) == 0 {
+		s.Base = s.set(s.Value) // the path may come without its example
+	}
+	at := model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
 	var leaks func() *model.Finding
 	send, leaks = watchErrors(send, s)
 	defer func() {
 		if f := leaks(); f != nil {
-			f.Location = model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+			f.Location = at
 			found = append(found, *f)
 		}
 	}()
@@ -210,7 +214,7 @@ func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Fin
 				notTested[f.ID] = f.Why
 				continue
 			}
-			f.Location = model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+			f.Location = at
 			found = append(found, *f)
 		}
 	}
