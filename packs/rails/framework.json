@@ -87,5 +87,17 @@
       "pattern": "(?m)^\\s*resources\\s+:(?P<path>\\w+)[^\\n]*?\\bdo",
       "as": "/NAME/:ONE_id"
     }
-  ]
+  ],
+  "inputs": {
+    "any": [
+      "\\bparams\\[\\s*(?::|['\\\"])(?P<name>\\w+)['\\\"]?\\s*\\](?:[^\\[]|$)",
+      "\\bparams\\.fetch\\(\\s*(?::|['\\\"])(?P<name>\\w+)"
+    ],
+    "cookie": [
+      "\\bcookies(?:\\.signed|\\.encrypted)?\\[\\s*(?::|['\\\"])(?P<name>\\w+)"
+    ],
+    "header": [
+      "\\brequest\\.headers\\[\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ]
+  }
 }

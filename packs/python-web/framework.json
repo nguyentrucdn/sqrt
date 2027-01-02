@@ -44,5 +44,33 @@
       "pattern": "(?s)(?P<name>\\w+)\\s*=\\s*(?:\\w+\\.)?(?:Blueprint|APIRouter)\\((?:[^()]|\\([^()]*\\))*?\\b(?:url_)?prefix\\s*=\\s*['\"](?P<path>[^'\"]+)['\"]"
     }
   ],
-  "router": "(?:Blueprint|APIRouter)\\("
+  "router": "(?:Blueprint|APIRouter)\\(",
+  "inputs": {
+    "query": [
+      "\\brequest\\.args(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\brequest\\.query_params(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "(?P<name>\\w+)\\s*:[^,=()]+=\\s*Query\\(",
+      "[(,]\\s*(?P<name>\\w+)\\s*:\\s*(?:(?:str|int|float|bool)(?:\\s*\\|\\s*None)?|Optional\\[\\s*(?:str|int|float|bool)\\s*\\])\\s*(?:=\\s*(?:None|True|False|-?\\d[\\d.]*|'[^']*'|\\\"[^\\\"]*\\\"))?"
+    ],
+    "any": [
+      "\\brequest\\.values(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "form": [
+      "\\brequest\\.form(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "(?P<name>\\w+)\\s*:[^,=()]+=\\s*Form\\("
+    ],
+    "json": [
+      "\\brequest\\.json(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\brequest\\.get_json\\([^)]*\\)(?:\\.get\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\b(?:data|body|payload|json_data|request_data)(?:\\.get\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "header": [
+      "\\brequest\\.headers(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "(?P<name>\\w+)\\s*:[^,=()]+=\\s*Header\\("
+    ],
+    "cookie": [
+      "\\brequest\\.cookies(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "(?P<name>\\w+)\\s*:[^,=()]+=\\s*Cookie\\("
+    ]
+  }
 }

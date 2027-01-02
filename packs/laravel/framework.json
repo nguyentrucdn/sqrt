@@ -74,5 +74,27 @@
     {
       "pattern": "(?s)Route::group\\(\\s*\\[[^;{]*?['\"]prefix['\"]\\s*=>\\s*['\"](?P<path>[^'\"]*)['\"][^;{]*?\\bfunction\\s*\\(\\)\\s*(?:use\\s*\\([^)]*\\)\\s*)?\\{"
     }
-  ]
+  ],
+  "inputs": {
+    "query": [
+      "(?:\\$request|request\\(\\))->query\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\$_GET\\[\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "form": [
+      "(?:\\$request|request\\(\\))->post\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\$_POST\\[\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "any": [
+      "(?:\\$request|request\\(\\))->(?:input|get|string|integer|boolean)\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\$request->(?P<name>\\w+)(?:[^\\w(]|$)",
+      "\\brequest\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\$_REQUEST\\[\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "cookie": [
+      "(?:\\$request|request\\(\\))->cookie\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "header": [
+      "(?:\\$request|request\\(\\))->header\\(\\s*['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ]
+  }
 }

@@ -50,5 +50,24 @@
     {
       "pattern": "(?s)(?:@RequestMapping\\(\\s*(?:(?:value|path)\\s*=\\s*)?[\\[{]?\\s*\"(?P<path>[^\"]*)\"[^)]*\\)|@Path\\(\\s*\"(?P<path2>[^\"]*)\"\\s*\\))(?:\\s*@\\w+(?:\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))?)*\\s*(?:public\\s+|final\\s+|open\\s+|abstract\\s+|internal\\s+)*class"
     }
-  ]
+  ],
+  "inputs": {
+    "any": [
+      "@RequestParam\\(\\s*(?:(?:value|name)\\s*=\\s*)?\\\"(?P<name>[^\\\"]+)\\\"",
+      "@RequestParam(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?:final\\s+)?[\\w.]+(?:<[\\w<>, ]*>)?(?:\\[\\])?\\s+(?P<name>\\w+)",
+      "@RequestParam(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?P<name>\\w+)\\s*:",
+      "\\.getParameter\\(\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ],
+    "header": [
+      "@RequestHeader\\(\\s*(?:(?:value|name)\\s*=\\s*)?\\\"(?P<name>[^\\\"]+)\\\"",
+      "@RequestHeader(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?:final\\s+)?[\\w.]+(?:<[\\w<>, ]*>)?(?:\\[\\])?\\s+(?P<name>\\w+)",
+      "@RequestHeader(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?P<name>\\w+)\\s*:",
+      "\\.getHeader\\(\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ],
+    "cookie": [
+      "@CookieValue\\(\\s*(?:(?:value|name)\\s*=\\s*)?\\\"(?P<name>[^\\\"]+)\\\"",
+      "@CookieValue(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?:final\\s+)?[\\w.]+(?:<[\\w<>, ]*>)?(?:\\[\\])?\\s+(?P<name>\\w+)",
+      "@CookieValue(?:\\(\\s*(?:required|defaultValue)[^)]*\\))?\\s+(?P<name>\\w+)\\s*:"
+    ]
+  }
 }

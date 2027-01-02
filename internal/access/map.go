@@ -145,8 +145,22 @@ func (r Route) Concrete() (path string, values map[string]string, ok bool) {
 	if !parameter.MatchString(r.Path) {
 		return r.Path, values, true
 	}
-	if r.Example == "" {
-		return "", nil, false
+	if r.Example == "" { // the examples of its inputs will do
+		full := true
+		path = parameter.ReplaceAllStringFunc(r.Path, func(p string) string {
+			name := strings.Trim(p, "{}")
+			at := slices.IndexFunc(r.Inputs, func(in Input) bool { return in.Place == "path" && in.Name == name && in.Example != "" })
+			if at < 0 {
+				full = false
+				return p
+			}
+			values[name] = r.Inputs[at].Example
+			return url.PathEscape(values[name])
+		})
+		if !full || checkRealPath(path) != nil {
+			return "", nil, false
+		}
+		return path, values, true
 	}
 	tmpl := strings.Split(r.Path, "/")
 	exClean, _, _ := strings.Cut(r.Example, "?")
@@ -502,14 +516,18 @@ func (m Map) Save(file string) error {
 
 // Add puts in routes that are not there yet, and returns how many were new.
 func (m *Map) Add(routes []Route) (added int) {
-	have := map[string]bool{}
-	for _, r := range m.Routes {
-		have[r.Key()] = true
+	have := map[string]int{} // where it is, counted from 1
+	for i, r := range m.Routes {
+		have[r.Key()] = i + 1
 	}
 	for _, r := range routes {
-		if !have[r.Key()] && checkPath(r.Path) == nil && method.MatchString(r.Method) {
-			have[r.Key()] = true
+		if at := have[r.Key()]; at > 0 {
+			if old := &m.Routes[at-1]; len(old.Inputs) == 0 {
+				old.Inputs = r.Inputs
+			}
+		} else if checkPath(r.Path) == nil && method.MatchString(r.Method) {
 			m.Routes = append(m.Routes, r)
+			have[r.Key()] = len(m.Routes)
 			added++
 		}
 	}

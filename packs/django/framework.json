@@ -67,5 +67,23 @@
       "pattern": "path\\(\\s*r?['\"]\\^?(?P<path>[^'\"]*)['\"]\\s*,\\s*include\\(\\s*(?P<name>\\w+)\\.urls"
     }
   ],
-  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b"
+  "import": "(?m)^\\s*from\\s+(?P<file>[\\w.]+)\\s+import\\s+(?:\\(\\s*)?(?:[\\w]+\\s*,\\s*)*(?:\\w+\\s+as\\s+)?(?P<name>\\w+)\\b",
+  "inputs": {
+    "query": [
+      "\\brequest\\.GET(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]",
+      "\\brequest\\.query_params(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "form": [
+      "\\brequest\\.POST(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "json": [
+      "\\brequest\\.data(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "header": [
+      "\\brequest\\.headers(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ],
+    "cookie": [
+      "\\brequest\\.COOKIES(?:\\.get(?:list)?\\(\\s*|\\[\\s*)['\\\"](?P<name>[^'\\\"]+)['\\\"]"
+    ]
+  }
 }

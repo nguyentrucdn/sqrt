@@ -17,7 +17,7 @@ import (
 //
 // Named groups in patterns: method, path, handler, controller and on (the variable that
 // a route, group or check belongs to), name (the variable or module that is given a
-// prefix), file, only and except (lists of actions), and odd (a path that is not plain text).
+// prefix, or an input), names (a list of inputs), file, only and except (lists of actions), and odd (a path that is not plain text).
 type framework struct {
 	Name         string
 	Files, Needs pattern
@@ -49,6 +49,7 @@ type framework struct {
 	FileChecks    map[string][]pattern `json:"file_checks"` // where their block, class or variable reaches
 	AppChecks     map[string][]pattern `json:"app_checks"`
 	Public        []pattern            // cancels checks from outside the route
+	Inputs        map[string][]pattern // what a route reads, by place, or "any"; see inputsIn
 
 	function *regexp.Regexp // Handler for any name
 }
