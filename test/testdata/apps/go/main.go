@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -8,6 +9,22 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+// validJWT is the one good signed token. The vulnerable handlers trust the payload
+// without checking the signature; the fixed ones require this exact token.
+func validJWT() string {
+	e := base64.RawURLEncoding.EncodeToString
+	return e([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + e([]byte(`{"user":"ann"}`)) + ".good"
+}
+
+func payloadIsAnn(token string) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	return err == nil && strings.Contains(string(raw), `"ann"`)
+}
 
 type row struct {
 	ID    string `json:"id"`
@@ -136,6 +153,49 @@ func main() {
 			}
 		}
 		w.Write([]byte("ok"))
+	})
+
+	private := strings.Repeat("your private account details ", 20)
+	bearer := func(r *http.Request) string { return strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") }
+
+	// A7: a token whose signature the vulnerable app never checks.
+	http.HandleFunc("GET /account", func(w http.ResponseWriter, r *http.Request) {
+		ok := bearer(r) == validJWT()
+		if bad {
+			ok = payloadIsAnn(bearer(r))
+		}
+		if !ok {
+			w.WriteHeader(401)
+			w.Write([]byte("log in"))
+			return
+		}
+		w.Write([]byte(private))
+	})
+
+	// A4: a login check the vulnerable app skips when a rewrite header is present.
+	http.HandleFunc("GET /profile", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) == validJWT() || (bad && r.Header.Get("X-Original-URL") != "") {
+			w.Write([]byte(private))
+			return
+		}
+		w.WriteHeader(401)
+		w.Write([]byte("log in"))
+	})
+
+	// C2: the vulnerable app shares the answer with any origin, with credentials.
+	http.HandleFunc("GET /data", func(w http.ResponseWriter, r *http.Request) {
+		if bad {
+			if o := r.Header.Get("Origin"); o != "" {
+				w.Header().Set("Access-Control-Allow-Origin", o)
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+			}
+		}
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			w.Write([]byte("log in"))
+			return
+		}
+		w.Write([]byte(private))
 	})
 
 	http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil)
