@@ -22,11 +22,12 @@ type Account struct{ User, Password, Token, Cookie string }
 func (a Account) empty() bool { return a == Account{} }
 
 type session struct {
-	who     string // A, B, admin or nobody
-	cookies map[string]string
-	token   string
-	page    string // a page that answers this user, but not strangers
-	proven  bool   // page was looked for
+	who        string // A, B, admin or nobody
+	cookies    map[string]string
+	setCookies []string // raw Set-Cookie lines from login, for flag checks
+	token      string
+	page       string // a page that answers this user, but not strangers
+	proven     bool   // page was looked for
 }
 
 const maxBody = 5 << 20
@@ -50,15 +51,22 @@ func (s *session) authHeaders() map[string]string {
 // Login logs in an account and returns the headers that mark a request as that user,
 // for other packages that send their own requests through the same client.
 func Login(ctx context.Context, c *guard.AppClient, a Account, l *access.LoginSteps) (map[string]string, error) {
+	h, _, err := LoginDetail(ctx, c, a, l)
+	return h, err
+}
+
+// LoginDetail logs in and also returns the raw Set-Cookie lines from the login answer,
+// so cookie flags can be checked.
+func LoginDetail(ctx context.Context, c *guard.AppClient, a Account, l *access.LoginSteps) (map[string]string, []string, error) {
 	if a.empty() {
-		return map[string]string{}, nil // test public routes without an account
+		return map[string]string{}, nil, nil
 	}
 	t := &test{client: c, log: func(string) {}}
 	s, err := t.login(ctx, "A", a, l)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return s.authHeaders(), nil
+	return s.authHeaders(), s.setCookies, nil
 }
 
 // send makes a request that the plan allows and writes it to the log. The client
@@ -83,6 +91,7 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 	}
 	t.log(fmt.Sprintf("%-6s %s %s: %d", s.who, method, path, r.Status))
 	for _, c := range r.Headers["Set-Cookie"] {
+		s.setCookies = append(s.setCookies, c)
 		pair, _, _ := strings.Cut(c, ";")
 		if n, v, ok := strings.Cut(strings.TrimSpace(pair), "="); ok && s.who != nobody {
 			s.cookies[n] = v

@@ -4,6 +4,7 @@ package test
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"os"
 	"os/exec"
@@ -96,6 +97,45 @@ func TestInjectionOnRealApp(t *testing.T) {
 				got := hasClass(found, c.class)
 				if want := vulnerable == "1"; got != want {
 					t.Errorf("%s vulnerable=%s: found=%v, want %v (%+v)", c.class, vulnerable, got, want, found)
+				}
+			})
+		}
+	}
+}
+
+func validJWT() string {
+	e := base64.RawURLEncoding.EncodeToString
+	return e([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + e([]byte(`{"user":"ann"}`)) + ".good"
+}
+
+// TestSessionTestsOnRealApp proves the login, token and CORS checks against the Go sample.
+func TestSessionTestsOnRealApp(t *testing.T) {
+	cases := []struct {
+		class string
+		route access.Route
+	}{
+		{"A7", access.Route{Method: "GET", Path: "/account", Who: access.Login}},
+		{"A4", access.Route{Method: "GET", Path: "/profile", Who: access.Login}},
+		{"C2", access.Route{Method: "GET", Path: "/data", Who: access.Login}},
+	}
+	for _, vulnerable := range []string{"1", "0"} {
+		address := startGo(t, vulnerable)
+		client, err := guard.Local("http://" + address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.QuickForTest(client)
+		ctx := context.Background()
+		send := func(ctx context.Context, r attack.Request) attack.Reply {
+			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
+			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
+		}
+		auth := attack.Auth{Headers: map[string]string{"Authorization": "Bearer " + validJWT()}}
+		for _, c := range cases {
+			t.Run(c.class+" vulnerable="+vulnerable, func(t *testing.T) {
+				found, _ := attack.RunAuth(ctx, send, auth, []access.Route{c.route})
+				if got := hasClass(found, c.class); got != (vulnerable == "1") {
+					t.Errorf("%s vulnerable=%s: found=%v (%+v)", c.class, vulnerable, got, found)
 				}
 			})
 		}

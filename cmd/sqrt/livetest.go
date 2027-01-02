@@ -56,7 +56,7 @@ func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return exitFailed, err
 	}
-	headers, err := probe.Login(ctx, client, testUser("A"), m.Login)
+	headers, setCookies, err := probe.LoginDetail(ctx, client, testUser("A"), m.Login)
 	if err != nil {
 		return exitFailed, err
 	}
@@ -72,7 +72,7 @@ func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: short(address), Kind: "running app", Name: s.Target.Name}}
-	check := attackTest{client: client, headers: headers, m: m, cb: cb, only: o.only, log: func(s string) { say("%s", s) }}
+	check := attackTest{client: client, headers: headers, setCookies: setCookies, m: m, cb: cb, only: o.only, log: func(s string) { say("%s", s) }}
 	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"injection tests": check})
 	r.Tools = map[string]string{"sqrt": version}
 	if err := write(r, o, stdout); err != nil {
@@ -82,33 +82,39 @@ func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Write
 }
 
 type attackTest struct {
-	client  *guard.AppClient
-	headers map[string]string
-	m       access.Map
-	cb      attack.Callback
-	only    string
-	log     func(string)
+	client     *guard.AppClient
+	headers    map[string]string
+	setCookies []string
+	m          access.Map
+	cb         attack.Callback
+	only       string
+	log        func(string)
 }
 
 func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, out model.Sink) error {
-	send := func(ctx context.Context, r attack.Request) attack.Reply {
-		h := map[string]string{}
-		for k, v := range c.headers {
-			h[k] = v
+	sender := func(withAuth bool) attack.Send {
+		return func(ctx context.Context, r attack.Request) attack.Reply {
+			h := map[string]string{}
+			if withAuth {
+				for k, v := range c.headers {
+					h[k] = v
+				}
+			}
+			for k, v := range r.Headers {
+				h[k] = v
+			}
+			if r.Kind != "" {
+				h["Content-Type"] = r.Kind
+			}
+			start := time.Now()
+			reply, err := c.client.Send(ctx, r.Method, r.Path, h, r.Body, attackMaxBody)
+			took := time.Since(start)
+			path, _, _ := strings.Cut(r.Path, "?")
+			c.log(fmt.Sprintf("%-5s %s: %d", r.Method, path, reply.Status))
+			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: took, Err: err}
 		}
-		for k, v := range r.Headers {
-			h[k] = v
-		}
-		if r.Kind != "" {
-			h["Content-Type"] = r.Kind
-		}
-		start := time.Now()
-		reply, err := c.client.Send(ctx, r.Method, r.Path, h, r.Body, attackMaxBody)
-		took := time.Since(start)
-		path, _, _ := strings.Cut(r.Path, "?")
-		c.log(fmt.Sprintf("%-5s %s: %d", r.Method, path, reply.Status))
-		return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: took, Err: err}
 	}
+	send := sender(true)
 
 	tested, routes := 0, 0
 	for _, r := range c.m.Routes {
@@ -160,6 +166,15 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 				out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: r.Method + " " + r.Path + " (" + in.Name + "): " + why})
 			}
 			tested++
+		}
+	}
+	if c.client.Stopped() == nil && ctx.Err() == nil {
+		authFound, authNot := attack.RunAuth(ctx, sender(false), attack.Auth{Headers: c.headers, SetCookies: c.setCookies}, c.m.Routes)
+		for _, f := range authFound {
+			out.AddFinding(f)
+		}
+		for at, why := range authNot {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
 		}
 	}
 	detail := fmt.Sprintf("tested %d inputs on %d routes", tested, routes)
