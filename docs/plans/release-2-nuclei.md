@@ -63,7 +63,7 @@ Not tested: Linux, Intel Macs, other macOS versions, IPv6 to other computers, an
 
 ## Review result
 
-A review found no way out of the seal to a file, a port or another program. It found these problems, which are now fixed and tested:
+The review reported these problems, which are now fixed and tested:
 
 - **A busy, broken or closed app looked clean.** Answers 429 and 5xx no longer count, for real and for made-up addresses. If the app answers only 401 and 403, its checks are listed as not tested. If it denied nothing at first and then denies every made-up address, there is no finding, because a firewall may have started to block.
 - **Two seal tests could not fail.** A new test loosens the profile rule by rule and checks that the hostile program notices each time.
