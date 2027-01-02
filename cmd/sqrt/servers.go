@@ -81,7 +81,7 @@ func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer
 		return nil, err
 	}
 	known := at.Local && slices.Contains(set.TestData, at.URL)
-	if (!known || o.writes) && !a.talks {
+	if (!known || o.writes || o.changes) && !a.talks {
 		return nil, usageError("say that this app holds only test data, with --confirm-test-server " + at.Name)
 	}
 	switch {
@@ -114,6 +114,15 @@ func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer
 		}
 		if !yes {
 			return nil, errors.New("not tested. Leave out --allow-writes to only open pages")
+		}
+	}
+	if o.changes {
+		yes, err := a.ask(ctx, w, "With --allow-changes, sqrt will also send requests that can CHANGE data on this app. Continue? Type yes: ")
+		if err != nil {
+			return nil, err
+		}
+		if !yes {
+			return nil, errors.New("not tested. Leave out --allow-changes to only open pages")
 		}
 	}
 	return c, nil

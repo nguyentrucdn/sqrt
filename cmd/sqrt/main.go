@@ -71,7 +71,11 @@ Access test (your own app, on this computer or on a test server you control):
   --confirm-test-server NAME
                            for scripts: says that the app at this name, such as localhost, holds only test data
   --refresh                look for new routes and add them to sqrt-access.json
-  --allow-writes           also test changes. Use a test database
+  --allow-writes           for access: also test changes. Use a test database
+  --allow-changes          for test: also send requests that can change data (mass
+                           assignment, skipped steps, forged webhooks, attempt limit).
+                           Asks again. Use a test database
+  --only "METHOD /path"    test one route
 
   Two ordinary test users are needed, in environment variables. For each of A and B, set
   SQRT_A_TOKEN, or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD.
@@ -215,6 +219,7 @@ type options struct {
 	target, mode, failOn, format, output, ai, url, confirm, app, only string
 
 	refresh, writes bool
+	changes         bool
 	offline         bool
 	tokens          int
 	packs           []string
@@ -237,6 +242,7 @@ func parse(command string, args []string) (options, error) {
 		fs.StringVar(&o.app, "app", "", "")
 		fs.StringVar(&o.only, "only", "", "")
 		fs.BoolVar(&o.refresh, "refresh", false, "")
+		fs.BoolVar(&o.changes, "allow-changes", false, "")
 	} else {
 		fs.StringVar(&o.mode, "mode", "", "")
 		fs.BoolVar(&o.offline, "offline", false, "")

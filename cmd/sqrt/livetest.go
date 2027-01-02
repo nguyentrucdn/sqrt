@@ -72,7 +72,8 @@ func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: short(address), Kind: "running app", Name: s.Target.Name}}
-	check := attackTest{client: client, headers: headers, setCookies: setCookies, m: m, cb: cb, only: o.only, log: func(s string) { say("%s", s) }}
+	check := attackTest{client: client, headers: headers, setCookies: setCookies, m: m, cb: cb, only: o.only,
+		changes: o.changes, userB: testUser("B").User, log: func(s string) { say("%s", s) }}
 	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"injection tests": check})
 	r.Tools = map[string]string{"sqrt": version}
 	if err := write(r, o, stdout); err != nil {
@@ -88,6 +89,8 @@ type attackTest struct {
 	m          access.Map
 	cb         attack.Callback
 	only       string
+	changes    bool
+	userB      string
 	log        func(string)
 }
 
@@ -194,6 +197,21 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 			}
 			for at, why := range exNot {
 				out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
+			}
+		}
+		if c.only == "" { // change tests, run only when the user allowed them
+			if c.changes {
+				chFound, chNot := attack.RunChanges(ctx, sender(false), attack.Changes{
+					Routes: c.m.Routes, Flows: c.m.Flows, AuthA: c.headers, Login: c.m.Login, UserB: c.userB})
+				for _, f := range chFound {
+					out.AddFinding(f)
+				}
+				for at, why := range chNot {
+					out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
+				}
+			} else {
+				out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
+					Detail: "change tests (A5 mass assignment, A6 attempt limit, A10 skipped step, H3 forged webhook): run with --allow-changes to test these"})
 			}
 		}
 	}

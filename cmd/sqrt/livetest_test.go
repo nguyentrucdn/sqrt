@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -117,5 +118,55 @@ func TestTestCommandLeavesActionsAlone(t *testing.T) {
 	runTest(t, dir, "", false, "--app", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1", "--only", "GET /other")
 	if opened["/list"] != 0 || opened["/.env"] != 0 || opened["/other"] == 0 {
 		t.Errorf("--only opened %v", opened)
+	}
+}
+
+// A shop whose update copies any field sent, so an added role takes effect.
+func shopWithMassAssignment() (http.HandlerFunc, func()) {
+	var mu sync.Mutex
+	role := "user"
+	reset := func() { mu.Lock(); role = "user"; mu.Unlock() }
+	return func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.URL.Path == "/profile":
+			fmt.Fprintf(w, `{"name":"Ann","role":%q}`, role)
+		case r.URL.Path == "/profile/update" && r.Method == "POST":
+			var m map[string]any
+			json.NewDecoder(r.Body).Decode(&m)
+			if v, ok := m["role"].(string); ok {
+				role = v
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}, reset
+}
+
+func TestTestCommandChangeTests(t *testing.T) {
+	handler, reset := shopWithMassAssignment()
+	s := httptest.NewServer(handler)
+	defer s.Close()
+	t.Setenv("SQRT_A_TOKEN", "ann")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "sqrt-access.json"), []byte(`{"routes": [{"method": "POST", "path": "/profile/update", "who": "login", "body": {"name": "Ann"}, "result": {"path": "/profile", "field": "role"}}]}`), 0o644)
+
+	// A default run never sends the change request; the class is listed not tested.
+	reset()
+	_, out, _ := runTest(t, dir, "", false, "--app", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1")
+	if strings.Contains(out, "CONFIRMED") {
+		t.Errorf("a default run must not confirm a change: %s", out)
+	}
+	if !strings.Contains(out, "allow-changes") {
+		t.Errorf("the change tests should be listed as not tested: %s", out)
+	}
+
+	// With --allow-changes the mass-assignment flaw is proven.
+	reset()
+	code, out, e := runTest(t, dir, "", false, "--app", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1", "--allow-changes")
+	if code != 1 || !strings.Contains(out, "CONFIRMED") || !strings.Contains(out, "fields it should not") {
+		t.Fatalf("expected a confirmed mass-assignment finding: %d\n%s\n%s", code, out, e)
 	}
 }
