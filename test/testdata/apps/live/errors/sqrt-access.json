@@ -1,0 +1,7 @@
+{
+  "help": [],
+  "confirmed": true,
+  "routes": [
+    {"method": "GET", "path": "/item", "who": "public", "example": "/item?id=7", "inputs": [{"name": "id", "place": "query", "example": "7"}]}
+  ]
+}

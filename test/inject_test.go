@@ -3,215 +3,274 @@
 package test
 
 import (
-	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"net"
+	"errors"
+	"io"
+	"io/fs"
+	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
-	"time"
 
-	"sqrt/internal/access"
-	"sqrt/internal/attack"
-	"sqrt/internal/guard"
 	"sqrt/internal/model"
 )
 
-// startGo builds and starts the Go sample shop, returning its address.
-func startGo(t *testing.T, vulnerable string) string {
+// liveApp is a sample shop, and what sqrt test reports for its vulnerable version.
+type liveApp struct {
+	command []string
+	// found lists what a run finds beyond the flaws that every sample has.
+	found []string
+	// missed lists planted flaws that sqrt does not find yet. If it does, the test fails,
+	// so that this list and docs/accuracy.md are corrected.
+	missed []string
+}
+
+// everywhere is found in each vulnerable sample by a run without changes.
+var everywhere = []string{
+	"A4 GET /profile CONFIRMED",
+	"A7 GET /account CONFIRMED",
+	"B1 GET /search CONFIRMED",
+	"B2 GET /size CONFIRMED",
+	"B4 GET /page LIKELY",
+	"B6 GET /file CONFIRMED",
+	"B7 GET /fetch CONFIRMED",
+	"B12 GET /go CONFIRMED",
+	"C2 GET /data",
+	"C3 GET /.env CONFIRMED",
+	"C3 GET /.git/config CONFIRMED",
+}
+
+// withChanges is found as well with --allow-changes.
+var withChanges = []string{
+	"A5 POST /settings/update CONFIRMED",
+	"A6 POST /login LIKELY",
+	"A10 flow checkout CONFIRMED",
+	"H3 POST /webhook/pay CONFIRMED",
+}
+
+const (
+	template = "B3 GET /greet CONFIRMED"
+	secret   = "A5 GET /me LIKELY"
+	trace    = "C6 GET /item LIKELY"
+)
+
+// token is a login that the samples accept for user ann. Its key is in their code.
+func token() string {
+	b64 := base64.RawURLEncoding.EncodeToString
+	text := b64([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + b64([]byte(`{"user":"ann"}`))
+	m := hmac.New(sha256.New, []byte("sample-secret"))
+	m.Write([]byte(text))
+	return text + "." + b64(m.Sum(nil))
+}
+
+// website makes the folder that a sample serves. Its secrets are made up.
+func website(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "shop")
-	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/apps/go/main.go").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v %s", err, out)
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"notes.txt":   "just a note\n",
+		".env":        "SHOP_MODE=test\nSHOP_KEY=made-up-for-this-test\n",
+		".git/HEAD":   "ref: refs/heads/main\n",
+		".git/config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n",
+	} {
+		file := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, []byte(text), 0o644)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	return dir
+}
+
+// contents returns all that a sample can change: its memory and its folder.
+func contents(t *testing.T, address, dir string) map[string]string {
+	t.Helper()
+	r, err := http.Get("http://" + address + "/test-state")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	address := l.Addr().String()
-	l.Close()
-	cmd := exec.Command(bin)
-	cmd.Env = append(os.Environ(), "PORT="+port, "VULNERABLE="+vulnerable)
-	if err := cmd.Start(); err != nil {
+	defer r.Body.Close()
+	state, err := io.ReadAll(r.Body)
+	if err != nil || r.StatusCode != 200 {
+		t.Fatalf("the state could not be read: %v %d", err, r.StatusCode)
+	}
+	all := map[string]string{"state": string(state)}
+	err = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(file)
+		all[file] = string(b)
+		return err
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, err := net.Dial("tcp", address); err == nil {
-			c.Close()
-			return address
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the app did not start")
-	return ""
+	return all
 }
 
-func hasClass(found []model.Finding, class string) bool {
-	for _, f := range found {
-		if f.Class == class {
-			return true
-		}
+// attackApp runs sqrt test and returns its findings in order. Open CORS is listed without
+// its confidence, which depends on the login.
+func attackApp(t *testing.T, program, routes, address string, env []string, args ...string) ([]string, model.ScanResult) {
+	t.Helper()
+	cmd := exec.Command(program, append([]string{"test", "--app", routes, "--url", "http://" + address,
+		"--confirm-test-server", "127.0.0.1", "--format", "json"}, args...)...)
+	home := t.TempDir() // without Nuclei, which has its own test
+	cmd.Env = append([]string{"HOME=" + home, "XDG_CACHE_HOME=" + home, "XDG_CONFIG_HOME=" + home}, env...)
+	var messages strings.Builder
+	cmd.Stderr = &messages
+	out, err := cmd.Output()
+	var r model.ScanResult
+	if json.Unmarshal(out, &r) != nil {
+		t.Errorf("%v %s\n%s", err, out, messages.String())
 	}
-	return false
+	var found []string
+	for _, f := range r.Findings {
+		line := f.Class + " " + f.Location.File + " " + string(f.Confidence)
+		if f.Class == "C2" {
+			line = f.Class + " " + f.Location.File
+		}
+		found = append(found, line)
+	}
+	slices.Sort(found)
+	return found, r
 }
 
-// TestInjectionOnRealApp proves each injection probe against the running Go sample.
-func TestInjectionOnRealApp(t *testing.T) {
-	cases := []struct {
-		class, path string
-		in          access.Input
-		value       string
-	}{
-		{"B1", "/search?q=tea", access.Input{Name: "q", Place: "query"}, "tea"},
-		{"B4", "/page?html=hi", access.Input{Name: "html", Place: "query"}, "hi"},
-		{"B6", "/file?name=notes.txt", access.Input{Name: "name", Place: "query"}, "notes.txt"},
-		{"B12", "/go?next=/home", access.Input{Name: "next", Place: "query"}, "/home"},
-		{"B7", "/fetch?url=http://example.invalid/", access.Input{Name: "url", Place: "query"}, ""},
+func compare(t *testing.T, run string, got, want []string) {
+	t.Helper()
+	want = slices.Sorted(slices.Values(want))
+	for _, x := range want {
+		if !slices.Contains(got, x) {
+			t.Errorf("%s: not found: %s", run, x)
+		}
 	}
-	for _, vulnerable := range []string{"1", "0"} {
-		address := startGo(t, vulnerable)
-		client, err := guard.Local("http://" + address)
-		if err != nil {
-			t.Fatal(err)
+	for _, x := range got {
+		if !slices.Contains(want, x) {
+			t.Errorf("%s: not expected: %s", run, x)
 		}
-		guard.QuickForTest(client)
-		ctx := context.Background()
-		listener, err := guard.Listen(ctx)
-		if err != nil {
-			t.Fatal(err)
+	}
+}
+
+// TestLiveOnRealApps runs the real program on a vulnerable and a fixed sample in each
+// language: without changes, with them, with a cookie login, and on a page that fails.
+func TestLiveOnRealApps(t *testing.T) {
+	bin := t.TempDir()
+	sqrt, goShop := filepath.Join(bin, "sqrt"), filepath.Join(bin, "shop")
+	for out, from := range map[string]string{sqrt: "../cmd/sqrt", goShop: "./testdata/apps/go/live"} {
+		if message, err := exec.Command("go", "build", "-o", out, from).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, message)
 		}
-		defer listener.Close()
-		send := func(ctx context.Context, r attack.Request) attack.Reply {
-			start := time.Now()
-			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
-			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: time.Since(start), Err: err}
-		}
-		for _, c := range cases {
-			t.Run(c.class+" vulnerable="+vulnerable, func(t *testing.T) {
-				base := attack.Request{Method: "GET", Path: c.path, Headers: map[string]string{}}
-				found, _ := attack.Run(ctx, send, attack.Spot{Base: base, In: c.in, Value: c.value}, listener)
-				got := hasClass(found, c.class)
-				if want := vulnerable == "1"; got != want {
-					t.Errorf("%s vulnerable=%s: found=%v, want %v (%+v)", c.class, vulnerable, got, want, found)
+	}
+	const routes = "testdata/apps/live"
+	apps := map[string]liveApp{
+		"go": {
+			command: []string{goShop},
+			found:   []string{"C1 GET /debug/vars CONFIRMED", trace},
+			missed:  []string{template, secret}, // Go templates cannot multiply, and the field is called passwordHash
+		},
+		"javascript": { // one login check serves several pages, so each of them can be opened
+			command: []string{"node", "testdata/apps/javascript/live.js"},
+			found:   []string{template, secret, "A4 GET /data CONFIRMED", "A4 GET /me CONFIRMED"},
+			missed:  []string{trace},
+		},
+		"python": { // every error shows its stack trace
+			command: []string{"python3", "testdata/apps/python/live.py"},
+			found:   []string{template, secret, trace, "C6 GET /search LIKELY", "C6 GET /fetch LIKELY"},
+		},
+		"java": {
+			command: []string{"java", "testdata/apps/java/Live.java"},
+			found:   []string{"C1 GET /actuator/env CONFIRMED", secret, trace},
+		},
+		"ruby": { // one login check, as in JavaScript. The field is called password_digest
+			command: []string{"ruby", "testdata/apps/ruby/live.rb"},
+			found:   []string{template, "A4 GET /data CONFIRMED", "A4 GET /me CONFIRMED"},
+			missed:  []string{secret, trace},
+		},
+	}
+	for name, app := range apps {
+		for _, state := range []string{"1", "0"} {
+			t.Run(name+" vulnerable="+state, func(t *testing.T) {
+				t.Parallel()
+				dir := website(t)
+				address := startApp(t, app.command, "VULNERABLE="+state, "FILES="+dir)
+				second := startApp(t, app.command, "VULNERABLE="+state, "FILES="+website(t)) // for the changes
+				var always, changes []string
+				if state == "1" {
+					always, changes = append(slices.Clone(everywhere), app.found...), withChanges
 				}
+				if name == "javascript" && exec.Command("node", "-e", "require('node:sqlite')").Run() != nil {
+					t.Log("B1 is not tested: this Node.js has no SQLite")
+					always = slices.DeleteFunc(always, func(s string) bool { return strings.HasPrefix(s, "B1 ") })
+				}
+				// on picks what is expected of a run on one page
+				on := func(page string) []string {
+					return slices.DeleteFunc(slices.Clone(always), func(s string) bool { return !strings.Contains(s+" ", " "+page+" ") })
+				}
+				normal := slices.DeleteFunc(slices.Clone(always), func(s string) bool { return s == trace })
+				if state == "1" {
+					for _, x := range app.missed {
+						t.Log("known to be missed: " + x)
+					}
+				}
+				users := []string{"SQRT_A_TOKEN=" + token(), "SQRT_A_USER=ann", "SQRT_B_USER=ben"}
+				complete := func(run string, r model.ScanResult) {
+					if r.Incomplete {
+						t.Errorf("%s: the run is incomplete: %+v", run, r.Coverage)
+					}
+				}
+
+				var work sync.WaitGroup
+				defer work.Wait()
+				work.Go(func() {
+					got, r := attackApp(t, sqrt, routes, second, users, "--allow-changes")
+					compare(t, "with changes", got, append(slices.Clone(normal), changes...))
+					complete("with changes", r)
+					if state == "0" || name != "go" {
+						return
+					}
+					// The changes are there already, so nothing can be judged.
+					for _, only := range []string{"POST /settings/update", "flow checkout", "POST /webhook/pay"} {
+						got, r := attackApp(t, sqrt, routes, second, users, "--allow-changes", "--only", only)
+						compare(t, "second "+only, got, nil)
+						if !r.Incomplete {
+							t.Errorf("second %s: must be NOT TESTED: %+v", only, r.Coverage)
+						}
+					}
+				})
+
+				before := contents(t, address, dir)
+				got, r := attackApp(t, sqrt, routes, address, users)
+				compare(t, "default", got, normal)
+				complete("default", r)
+				if after := contents(t, address, dir); !maps.Equal(before, after) {
+					t.Errorf("a default run changed data:\n%v\n%v", before, after)
+				}
+
+				cookie := []string{"SQRT_A_USER=ann", "SQRT_A_PASSWORD=ann-password"}
+				want := on("GET /data")
+				if state == "1" {
+					want = append(want, "A7 login LIKELY")
+				}
+				got, r = attackApp(t, sqrt, routes, address, cookie, "--only", "GET /data")
+				compare(t, "cookie login", got, want)
+				for _, f := range r.Findings {
+					if f.Class == "C2" && f.Confidence != model.Confirmed {
+						t.Errorf("a browser sends this cookie from another site, so C2 is proved: %+v", f)
+					}
+				}
+
+				// An app that fails on most requests makes sqrt stop early, so this page has its own run.
+				got, _ = attackApp(t, sqrt, routes+"/errors", address, nil)
+				got = slices.DeleteFunc(got, func(s string) bool { return !strings.Contains(s, "GET /item") }) // other checks may not be reached
+				compare(t, "errors", got, on("GET /item"))
 			})
-		}
-	}
-}
-
-func validJWT() string {
-	e := base64.RawURLEncoding.EncodeToString
-	return e([]byte(`{"alg":"HS256","typ":"JWT"}`)) + "." + e([]byte(`{"user":"ann"}`)) + ".good"
-}
-
-// TestSessionTestsOnRealApp proves the login, token and CORS checks against the Go sample.
-func TestSessionTestsOnRealApp(t *testing.T) {
-	cases := []struct {
-		class string
-		route access.Route
-	}{
-		{"A7", access.Route{Method: "GET", Path: "/account", Who: access.Login}},
-		{"A4", access.Route{Method: "GET", Path: "/profile", Who: access.Login}},
-		{"C2", access.Route{Method: "GET", Path: "/data", Who: access.Login}},
-	}
-	for _, vulnerable := range []string{"1", "0"} {
-		address := startGo(t, vulnerable)
-		client, err := guard.Local("http://" + address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		guard.QuickForTest(client)
-		ctx := context.Background()
-		send := func(ctx context.Context, r attack.Request) attack.Reply {
-			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
-			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
-		}
-		auth := attack.Auth{Headers: map[string]string{"Authorization": "Bearer " + validJWT()}}
-		for _, c := range cases {
-			t.Run(c.class+" vulnerable="+vulnerable, func(t *testing.T) {
-				found, _ := attack.RunAuth(ctx, send, auth, []access.Route{c.route})
-				if got := hasClass(found, c.class); got != (vulnerable == "1") {
-					t.Errorf("%s vulnerable=%s: found=%v (%+v)", c.class, vulnerable, got, found)
-				}
-			})
-		}
-	}
-}
-
-// TestExposureOnRealApp proves the exposed-file checks against the Go sample.
-func TestExposureOnRealApp(t *testing.T) {
-	for _, vulnerable := range []string{"1", "0"} {
-		address := startGo(t, vulnerable)
-		client, err := guard.Local("http://" + address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		guard.QuickForTest(client)
-		ctx := context.Background()
-		send := func(ctx context.Context, r attack.Request) attack.Reply {
-			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
-			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
-		}
-		found, _ := attack.RunExposure(ctx, send)
-		git, debug := hasClass(found, "C3"), hasClass(found, "C1")
-		if want := vulnerable == "1"; git != want || debug != want {
-			t.Errorf("vulnerable=%s: git=%v debug=%v (%+v)", vulnerable, git, debug, found)
-		}
-	}
-}
-
-// TestChangeTestsOnRealApp proves the change tests against the running Go sample. These
-// send requests that can alter data, so they run only here, never in a default scan.
-func TestChangeTestsOnRealApp(t *testing.T) {
-	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
-	login := &access.LoginSteps{Path: "/login", Format: "json", Fields: map[string]string{"user": "{user}", "password": "{password}"}}
-	for _, vulnerable := range []string{"1", "0"} {
-		address := startGo(t, vulnerable)
-		client, err := guard.Local("http://" + address)
-		if err != nil {
-			t.Fatal(err)
-		}
-		guard.QuickForTest(client)
-		ctx := context.Background()
-		send := func(ctx context.Context, r attack.Request) attack.Reply {
-			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
-			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
-		}
-		ch := attack.Changes{
-			AuthA: map[string]string{"Authorization": "Bearer " + validJWT()},
-			Login: login, UserA: "ann", UserB: "ben",
-			Routes: []access.Route{
-				{Method: "POST", Path: "/settings/update", Body: raw(`{"name":"Ann"}`), Result: &access.Check{Path: "/settings", Field: "role"}},
-				{Method: "POST", Path: "/webhook/pay", Webhook: &access.Webhook{Path: "/webhook/pay", Body: raw(`{"amount":1}`), SignatureHeader: "X-Signature"}, Result: &access.Check{Path: "/webhook/status", Field: "status", Becomes: raw(`"received"`)}},
-			},
-			Flows: []access.Flow{{Name: "checkout", Steps: []access.Step{
-				{Method: "POST", Path: "/cart/add", Body: raw(`{"item":"1"}`)},
-				{Method: "POST", Path: "/checkout/pay"}},
-				Result: access.Check{Path: "/checkout/status", Field: "status", Becomes: raw(`"paid"`)}}},
-		}
-		found, not, tested := attack.RunChanges(ctx, send, ch)
-		if tested != 4 {
-			t.Errorf("vulnerable=%s: %d of 4 tests reached a verdict: %v", vulnerable, tested, not)
-		}
-		want := vulnerable == "1"
-		for _, class := range []string{"A5", "A10", "H3", "A6"} {
-			if got := hasClass(found, class); got != want {
-				t.Errorf("%s vulnerable=%s: found=%v, want %v (%+v)", class, vulnerable, got, want, found)
-			}
-		}
-		// Without a reset, the vulnerable app already holds the changes.
-		if want {
-			again, not, _ := attack.RunChanges(ctx, send, ch)
-			for class, at := range map[string]string{"A5": "POST /settings/update", "A10": "flow checkout", "H3": "POST /webhook/pay"} {
-				if hasClass(again, class) || not[at] == "" {
-					t.Errorf("%s: a second run must be NOT TESTED: %+v %v", class, again, not)
-				}
-			}
 		}
 	}
 }

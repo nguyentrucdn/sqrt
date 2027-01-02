@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +29,41 @@ type results struct {
 func (c *results) AddFinding(f model.Finding)   { c.findings = append(c.findings, f) }
 func (c *results) AddCoverage(v model.Coverage) { c.coverage = append(c.coverage, v) }
 func (c *results) AddIgnored(int)               {}
+
+// startApp starts a sample app and returns its address. It skips the test if the language
+// is not installed.
+func startApp(t *testing.T, command []string, env ...string) string {
+	t.Helper()
+	if _, err := exec.LookPath(command[0]); err != nil {
+		t.Skip(command[0] + " is not installed")
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := l.Addr().String()
+	_, port, _ := net.SplitHostPort(address)
+	l.Close()
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Env = append(append(os.Environ(), "PORT="+port), env...)
+	var messages strings.Builder
+	cmd.Stderr = &messages
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := sync.OnceFunc(func() { cmd.Process.Kill(); cmd.Wait() })
+	t.Cleanup(stop)
+	for end := time.Now().Add(50 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		if c, err := net.Dial("tcp", address); err == nil {
+			c.Close()
+			return address
+		}
+		if time.Now().After(end) {
+			stop()
+			t.Fatalf("the app did not start: %s", messages.String())
+		}
+	}
+}
 
 // TestAccessOnRealApps starts an app in each language and tests it over the network.
 func TestAccessOnRealApps(t *testing.T) {
@@ -49,37 +85,9 @@ func TestAccessOnRealApps(t *testing.T) {
 		for _, state := range []string{"1", "0"} {
 			t.Run(name+" vulnerable="+state, func(t *testing.T) {
 				t.Parallel()
-				if _, err := exec.LookPath(command[0]); err != nil {
-					t.Skip(command[0] + " is not installed")
-				}
-				l, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					t.Fatal(err)
-				}
-				address := l.Addr().String()
-				_, port, _ := net.SplitHostPort(address)
-				l.Close()
 				ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 				defer cancel()
-				cmd := exec.CommandContext(ctx, command[0], command[1:]...)
-				cmd.Env = append(os.Environ(), "PORT="+port, "VULNERABLE="+state)
-				var messages strings.Builder
-				cmd.Stderr = &messages
-				if err := cmd.Start(); err != nil {
-					t.Fatal(err)
-				}
-				defer func() { cmd.Process.Kill(); cmd.Wait() }()
-				for {
-					c, err := net.Dial("tcp", address)
-					if err == nil {
-						c.Close()
-						break
-					}
-					if ctx.Err() != nil {
-						t.Fatalf("the app did not start: %s", messages.String())
-					}
-					time.Sleep(100 * time.Millisecond)
-				}
+				address := startApp(t, command, "VULNERABLE="+state)
 				client, err := guard.Local("http://" + address)
 				if err != nil {
 					t.Fatal(err)
