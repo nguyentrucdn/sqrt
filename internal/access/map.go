@@ -38,6 +38,10 @@ type Route struct {
 	List    string          `json:"list,omitempty"`
 	Example string          `json:"example,omitempty"`
 	Body    json.RawMessage `json:"body,omitempty"` // sent only with --allow-writes
+	// Result says how to see whether a change took effect (A5, H3). Webhook is the
+	// forged request of H3. Both are used only with --allow-changes.
+	Result  *Check   `json:"result,omitempty"`
+	Webhook *Webhook `json:"webhook,omitempty"`
 	// Inputs the app reads. place is query, path, header, cookie, form or json.
 	Inputs []Input `json:"inputs,omitempty"`
 	// ReadsOnly allows a form or JSON body to be tested: the route does not change data.
@@ -46,6 +50,36 @@ type Route struct {
 	File      string   `json:"file,omitempty"`
 	Line      int      `json:"line,omitempty"`
 	FoundBy   string   `json:"found_by,omitempty"`
+}
+
+// A Check is how to see whether a change happened: read Path, then look for Field or
+// Text. Allowed is how many changes are permitted before it counts (default 0).
+type Check struct {
+	Path    string `json:"path"`
+	Field   string `json:"field,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Allowed int    `json:"allowed,omitempty"`
+}
+
+// A Step is one request of a flow.
+type Step struct {
+	Method string          `json:"method"`
+	Path   string          `json:"path"`
+	Body   json.RawMessage `json:"body,omitempty"`
+}
+
+// A Flow is an ordered sequence of steps and a Result that shows its outcome (A10).
+type Flow struct {
+	Name   string `json:"name"`
+	Steps  []Step `json:"steps"`
+	Result Check  `json:"result"`
+}
+
+// A Webhook is a request the app is meant to accept only with a valid signature (H3).
+type Webhook struct {
+	Path            string          `json:"path"`
+	Body            json.RawMessage `json:"body,omitempty"`
+	SignatureHeader string          `json:"signature_header,omitempty"`
 }
 
 // An Input is one thing the app reads from a request.
@@ -146,6 +180,7 @@ type Map struct {
 	Confirmed bool        `json:"confirmed"`
 	Login     *LoginSteps `json:"login,omitempty"`
 	Routes    []Route     `json:"routes"`
+	Flows     []Flow      `json:"flows,omitempty"` // ordered steps for A10
 }
 
 var help = []string{
@@ -155,6 +190,7 @@ var help = []string{
 	"Add routes that are missing. Then set confirmed to true, so that proven leaks are reported as CONFIRMED.",
 	"Optional login: {\"path\": \"/login\", \"format\": \"json\", \"fields\": {\"email\": \"{user}\", \"password\": \"{password}\"}, \"token\": \"name of the token in the answer, if any\"}.",
 	"Optional inputs: [{\"name\": \"q\", \"place\": \"query\"}]. place is query, path, header, cookie, form or json. reads_only: true lets a form or JSON body be tested on a route that does not change data.",
+	"For --allow-changes tests, a route may have result: {\"path\": \"/page\", \"field\": \"role\"} to show whether a change took effect, a webhook, and flows: [{\"name\": \"checkout\", \"steps\": [...], \"result\": {...}}].",
 	"Never write passwords or tokens in this file.",
 }
 
@@ -208,6 +244,53 @@ func (m Map) Check() error {
 				return fmt.Errorf("%s %s: input %q has place %q, not one of %s", r.Method, r.Path, in.Name, in.Place, strings.Join(inPlaces, ", "))
 			}
 		}
+		where := r.Method + " " + r.Path
+		if r.Result != nil {
+			if err := checkResult(*r.Result, where); err != nil {
+				return err
+			}
+		}
+		if r.Webhook != nil {
+			if err := checkPath(r.Webhook.Path); err != nil {
+				return fmt.Errorf("%s: webhook %w", where, err)
+			}
+		}
+	}
+	for _, f := range m.Flows {
+		if f.Name == "" {
+			return errors.New("a flow needs a name")
+		}
+		if len(f.Steps) == 0 {
+			return fmt.Errorf("flow %q: needs at least one step", f.Name)
+		}
+		for _, s := range f.Steps {
+			if !method.MatchString(s.Method) {
+				return fmt.Errorf("flow %q: unknown method %q", f.Name, s.Method)
+			}
+			if s.Method == "DELETE" {
+				return fmt.Errorf("flow %q: DELETE is never sent", f.Name)
+			}
+			if err := checkPath(s.Path); err != nil {
+				return fmt.Errorf("flow %q: %w", f.Name, err)
+			}
+		}
+		if err := checkResult(f.Result, "flow "+f.Name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkResult rejects a Check that cannot be read or that names nothing to look for.
+func checkResult(c Check, where string) error {
+	if err := checkPath(c.Path); err != nil {
+		return fmt.Errorf("%s: result %w", where, err)
+	}
+	if c.Field == "" && c.Text == "" {
+		return fmt.Errorf("%s: result needs a field or text to look for", where)
+	}
+	if c.Allowed < 0 {
+		return fmt.Errorf("%s: result allowed cannot be negative", where)
 	}
 	return nil
 }
