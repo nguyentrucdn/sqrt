@@ -222,8 +222,14 @@ func unfinished(t *testing.T, shop *changeShop, code int, out, why string) {
 	if code != 2 || !strings.Contains(out, "INCOMPLETE") || !strings.Contains(out, why) || !strings.Contains(out, "0 change tests") {
 		t.Errorf("code %d, want %q:\n%s", code, why, out)
 	}
-	for _, at := range []string{"flow checkout: ", "POST /profile/update: ", "POST /hook: ", "A6: "} {
-		if !strings.Contains(out, at) {
+	notTested := ""
+	for line := range strings.Lines(out) { // places with the same reason share a line
+		if strings.HasPrefix(line, "! not tested: ") || strings.HasPrefix(line, "    ") {
+			notTested += line
+		}
+	}
+	for _, at := range []string{"flow checkout", "POST /profile/update", "POST /hook", "A6: "} {
+		if !strings.Contains(notTested, at) {
 			t.Errorf("the report does not say that %s was not tested:\n%s", at, out)
 		}
 	}

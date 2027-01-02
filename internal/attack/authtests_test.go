@@ -108,7 +108,7 @@ func TestOpenCORS(t *testing.T) {
 		return Reply{Status: 401, Headers: h, Body: []byte("no")}
 	}
 	auth := Auth{Headers: map[string]string{"Authorization": token}}
-	if found := runAuth(t, auth, meRoute, vuln); has(found, "C2") != model.Confirmed {
+	if found := runAuth(t, auth, meRoute, vuln); has(found, "C2") != model.Likely { // a browser does not send a token by itself
 		t.Errorf("cors: %q", ids(found))
 	}
 }

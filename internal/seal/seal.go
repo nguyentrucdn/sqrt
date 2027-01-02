@@ -22,6 +22,12 @@ import (
 // ErrUnavailable means that the program was not run, because it could not be sealed.
 var ErrUnavailable = errors.New("the program could not be sealed, so it was not run")
 
+// Reason is a fixed text that says why the seal failed. Unlike the rest of an error, it
+// never holds a path or the words of another program.
+type Reason string
+
+func (r Reason) Error() string { return string(r) }
+
 // maxTimeout is the longest that one run may take.
 const maxTimeout = time.Hour
 
@@ -83,13 +89,13 @@ type Output struct {
 // also its home, and that is removed at the end. It is an error if that fails.
 func Run(ctx context.Context, j Job) (out Output, err error) {
 	if runtime.GOOS != "darwin" {
-		return Output{}, fmt.Errorf("%w: sealing is only available on macOS, because it has not been tested on %s", ErrUnavailable, runtime.GOOS)
+		return Output{}, fmt.Errorf("%w: %w (%s)", ErrUnavailable, Reason("sealing is only available on macOS, because it has not been tested elsewhere"), runtime.GOOS)
 	}
 	if info, err := os.Stat(sandboxExec); err != nil || !info.Mode().IsRegular() {
-		return Output{}, fmt.Errorf("%w: %s is missing", ErrUnavailable, sandboxExec)
+		return Output{}, fmt.Errorf("%w: %w: %s", ErrUnavailable, Reason("sandbox-exec, a part of macOS, is missing"), sandboxExec)
 	}
 	if j.Port < 1 || j.Port > 65535 || j.Timeout <= 0 || j.Timeout > maxTimeout || j.MaxOutput <= 0 {
-		return Output{}, fmt.Errorf("%w: the port and the limits must be set", ErrUnavailable)
+		return Output{}, fmt.Errorf("%w: %w", ErrUnavailable, Reason("the port and the limits must be set"))
 	}
 	program, err := filepath.EvalSymlinks(j.Program)
 	if err == nil {
@@ -126,18 +132,18 @@ func Run(ctx context.Context, j Job) (out Output, err error) {
 func selfTest(ctx context.Context, port int) (err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return fmt.Errorf("the self-test needs the home folder: %w", err)
+		return fmt.Errorf("%w: %w", Reason("the self-test needs the home folder"), err)
 	}
 	if _, err := os.ReadDir(home); err != nil {
-		return fmt.Errorf("the self-test needs the home folder: %w", err)
+		return fmt.Errorf("%w: %w", Reason("the self-test needs the home folder"), err)
 	}
 	decoy, err := guard.OpenDecoy()
 	if err != nil {
-		return fmt.Errorf("the self-test could not open a port: %w", err)
+		return fmt.Errorf("%w: %w", Reason("the self-test could not open a port"), err)
 	}
 	defer decoy.Close()
 	if err := decoy.Reach(); err != nil { // or a block would prove nothing
-		return fmt.Errorf("the self-test could not reach its own port: %w", err)
+		return fmt.Errorf("%w: %w", Reason("the self-test could not reach its own port"), err)
 	}
 	work, remove, err := folder()
 	if err != nil {
@@ -162,16 +168,16 @@ func selfTest(ctx context.Context, port int) (err error) {
 	} {
 		out, err := c.run()
 		if err != nil {
-			return fmt.Errorf("the self-test did not finish: %w", err)
+			return fmt.Errorf("%w: %w", Reason("the self-test did not finish"), err)
 		}
 		if worked := out.ExitCode == 0; worked && !c.allow || !c.allow && len(out.Stdout) > 0 {
-			return fmt.Errorf("the self-test failed: a sealed program could %s", c.name)
+			return Reason("the self-test failed: a sealed program could " + c.name)
 		} else if !worked && c.allow {
-			return fmt.Errorf("the self-test failed: a sealed program could not %s", c.name)
+			return Reason("the self-test failed: a sealed program could not " + c.name)
 		}
 	}
 	if err := decoy.Reach(); err != nil || decoy.Hits() != 2 {
-		return errors.New("the self-test failed: something else connected to its port")
+		return Reason("the self-test failed: something else connected to its port")
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -136,6 +137,59 @@ func TestTerminalGroupsRepeats(t *testing.T) {
 	got = text(t, model.ScanResult{Findings: []model.Finding{{ID: "x", Title: "t", Severity: model.High}, {ID: "x", Title: "t", Severity: model.Low}}})
 	if strings.Count(got, " t\n") != 2 {
 		t.Errorf("different severities were merged:\n%s", got)
+	}
+}
+
+// What was not tested must not vanish: lines about a whole class or step are never cut,
+// and places with the same reason share a line.
+func TestTerminalShowsWhatWasNotTested(t *testing.T) {
+	r := model.ScanResult{Target: model.Target{Kind: "running app"}}
+	add := func(where, detail string) {
+		r.Coverage = append(r.Coverage, model.Coverage{Part: model.NotTested, Status: model.Skipped, Where: where, Detail: detail})
+	}
+	for i := range 40 {
+		add(fmt.Sprintf("GET /r%d", i), "no inputs listed")
+		add(fmt.Sprintf("GET /s%d", i), fmt.Sprintf("reason %d", i))
+	}
+	add("POST /one", "alone")
+	for i := range 15 {
+		add("", fmt.Sprintf("class %d: whole", i))
+	}
+	add("", "Nuclei is not installed")
+	var b strings.Builder
+	Terminal(&b, r)
+	got := b.String()
+	has(t, got, "class 0: whole", "class 14: whole", "Nuclei is not installed", "no inputs listed", "GET /r0, GET /r1,", "GET /r29 and 10 more",
+		"22 more reasons", "--format html", "--format json")
+	if n := strings.Count(got, "no inputs listed"); n != 1 {
+		t.Errorf("the same reason is shown %d times:\n%s", n, got)
+	}
+	b.Reset()
+	r.Coverage = r.Coverage[len(r.Coverage)-17:]
+	Terminal(&b, r)
+	has(t, b.String(), "POST /one: alone")
+	if strings.Contains(b.String(), "--format") {
+		t.Errorf("nothing was cut, but the report says so:\n%s", b.String())
+	}
+}
+
+// Every format names the place and the command to repeat a live finding.
+func TestPlaceAndRepeatInEveryFormat(t *testing.T) {
+	r := model.ScanResult{Coverage: []model.Coverage{{Part: model.NotTested, Status: model.Skipped, Where: "GET /place", Detail: "the reason"}}}
+	for _, p := range []string{"/a", "/b"} {
+		r.Findings = append(r.Findings, model.Finding{ID: "x", Title: "t", Location: model.Location{File: "GET " + p}, Repeat: "sqrt test ... --only 'GET " + p + "'"})
+	}
+	for name, write := range map[string]func(io.Writer, model.ScanResult) error{"text": Terminal, "html": HTML, "json": JSON, "sarif": SARIF} {
+		var b strings.Builder
+		if err := write(&b, r); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.NewReplacer("&#39;", "'").Replace(b.String())
+		for _, want := range []string{"GET /place", "the reason", "--only 'GET /a'", "--only 'GET /b'"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: no %q in\n%s", name, want, got)
+			}
+		}
 	}
 }
 

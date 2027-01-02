@@ -1,6 +1,6 @@
 # Exploit inventory and detection roadmap
 
-Date: 2027-01-02. Release 1 and part 1 of release 2 are built. **The rest of release 2, and releases 3 to 5, are plans.** Measured results are in [accuracy.md](accuracy.md).
+Date: 2027-01-02. Release 1 is built, and so is most of part 1 of release 2, the tests on a running app. **The rest of release 2, and releases 3 to 5, are plans.** Measured results are in [accuracy.md](accuracy.md).
 
 Individual exploits cannot all be listed, because new ones appear daily. This inventory lists **76 classes** of weakness and malicious behaviour. Published flaws in dependencies are handled by updating the OSV and CISA data, not by editing this list.
 
@@ -52,7 +52,7 @@ This supports putting access control and injection first. The list leans towards
 
 | ID | Exploit class | How we look for it | Flag | Confirm | Mapped to |
 |---|---|---|---|---|---|
-| B1 | SQL and NoSQL injection | Trace input to queries; live test | 1 | 2 | CWE-89, CWE-943, A05 |
+| B1 | SQL and NoSQL injection | Trace input to queries; live test for SQL only | 1 | 2 | CWE-89, CWE-943, A05 |
 | B2 | Operating system command injection | Trace input to commands; live test | 1 | 2 | CWE-78, CWE-77, A05 |
 | B3 | Code and template injection | Trace input to code evaluation; live test | 1 | 2 | CWE-94, CWE-95, CWE-1336, A05 |
 | B4 | Cross-site scripting | Code rules; browser test | 1 | Later | CWE-79, A05 |
@@ -71,10 +71,10 @@ This supports putting access control and injection first. The list leans towards
 |---|---|---|---|---|---|
 | C1 | Debug pages, exposed admin panels, unsafe defaults | Config files; live checks | 1 | 2 | CWE-16, CWE-489, CWE-1188, CWE-693, A02, API8 |
 | C2 | Permissive CORS and missing browser protections | Config files; response headers | 1 | 2 | CWE-942, CWE-1021, CWE-693, A02, API8 |
-| C3 | Exposed files: .git, .env, backups, source maps | Live checks | 2 | 2 | CWE-200, CWE-538, CWE-552, A02 |
+| C3 | Exposed files: .git, .env, backups, source maps | Live checks. Source maps are not built yet | 2 | 2 | CWE-200, CWE-538, CWE-552, A02 |
 | C4 | Request smuggling and cache poisoning | Carefully limited live tests | Later | Later | CWE-444, CWE-525, A02 |
 | C5 | Forgotten APIs, old versions, test environments | Compare code routes, documents and live routes | 1 | — | CWE-1059, A02, API9 |
-| C6 | Information leaks in errors and responses | Code rules; live tests | 1 | 2 | CWE-209, CWE-200, A10 |
+| C6 | Information leaks in errors and responses | Code rules; live tests | 1 | — | CWE-209, CWE-200, A10 |
 | C7 | Resource exhaustion and slow patterns | Find missing limits. No denial-of-service attacks | 1 | — | CWE-400, CWE-770, CWE-1333, API4 |
 | C8 | Failing open and poor error handling | AI review; limited live tests | 1 | Later | CWE-636, CWE-703, CWE-755, A10 |
 | C9 | Missing security logs and alerts | Look for logging at key actions | 1 | — | CWE-778, A09, CICD-SEC-10 |
@@ -188,12 +188,12 @@ Totals are cumulative and count classes, **not the share of real bugs found**.
 | Release | Adds | Classes flagged | Classes confirmable |
 |---|---|---|---|
 | **1. Trust the code** | Secrets, dependencies, packages, pipelines, AI review, two-user access test | 60 of 76 | 9 |
-| **2. Test it running** | Live injection, login and configuration tests; Docker; sealed sandbox; binary protection checks | 65 of 76 | 33 |
-| **3. Apps on devices** | Android, then Windows and macOS, then iPhone | 71 of 76 | 39 |
-| **4. The platform** | Dashboard, schedules, alerts. No new classes, but faster notice of new flaws | 71 of 76 | 39 |
-| **5. Deep scans** | Memory fuzzing, AI app attack tests, cloud and CI account checks | 75 of 76 | 50 |
+| **2. Test it running** | Live injection, login and configuration tests; Docker; sealed sandbox; binary protection checks | 65 of 76 | 32 |
+| **3. Apps on devices** | Android, then Windows and macOS, then iPhone | 71 of 76 | 38 |
+| **4. The platform** | Dashboard, schedules, alerts. No new classes, but faster notice of new flaws | 71 of 76 | 38 |
+| **5. Deep scans** | Memory fuzzing, AI app attack tests, cloud and CI account checks | 75 of 76 | 49 |
 
-**What changed on 2027-01-02.** Part 1 of release 2, the tests on a running app, is built. These classes were planned for release 2 and are now `Later`, because a safe and general proof does not exist yet or needs more work: A8, A9, B4, B5, B8, B9, B10, B11, C4, C8, D3, D4, H1, I7. A6 and C5 can be flagged, but not proved. The reasons are in the [design](design/release-2-live-tests.md). Docker images and the sealed sandbox, parts 2 and 3 of release 2, are still plans.
+**What changed on 2027-01-02.** Most of part 1 of release 2, the tests on a running app, is built. Not built yet: C5 on a running app, source maps (C3), NoSQL (B1), expired tokens and old sessions after logout (A7), and injection into requests that change data. The full list is in the [design](design/release-2-live-tests.md#13-not-built). These classes were planned for release 2 and are now `Later`, because a safe and general proof does not exist yet or needs more work: A8, A9, B4, B5, B8, B9, B10, B11, C4, C8, D3, D4, H1, I7. A6, C5 and C6 can be flagged, but not proved: an error that shows internal details is a sign, and a person must judge it. The reasons are in the [design](design/release-2-live-tests.md). Docker images and the sealed sandbox, parts 2 and 3 of release 2, are still plans.
 
 **Release 1 core set.** Touching 60 classes does not mean doing 60 well. These 22 must pass the support test below before release; the other 38 ship labelled `EXPERIMENTAL`:
 

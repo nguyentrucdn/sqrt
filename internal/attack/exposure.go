@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
+	"sqrt/internal/guard"
 	"sqrt/internal/model"
 )
 
@@ -63,6 +65,10 @@ var exposures = []exposure{
 // silent says why an answer does not show whether a path is public, or nothing if it does.
 func silent(r Reply) string {
 	switch {
+	case errors.Is(r.Err, guard.ErrStopped):
+		return stopped
+	case errors.Is(r.Err, guard.ErrTooLarge):
+		return "the answer was too large"
 	case r.Err != nil:
 		return "the app gave no answer"
 	case r.Status == 429 || r.Status >= 500:
@@ -79,32 +85,37 @@ func RunExposure(ctx context.Context, send Send) (found []model.Finding, notTest
 	notTested = map[string]string{}
 	seen := map[string]bool{}
 	get := func(path string) Reply {
-		return send(ctx, Request{Method: "GET", Path: path, Headers: map[string]string{}})
+		return send(ctx, Request{Method: "GET", Path: path, Headers: map[string]string{}, Guess: true})
 	}
-	var shut []string // paths behind a login or a firewall
-	open := false     // whether any other answer counted
+	madeUp := func() string { return "-sqrt-" + strings.ToLower(rand.Text()[:8]) }
+	var shut, late []string // paths behind a login or a firewall, and those since the last other answer
+	open := false           // whether any other answer counted
 	for _, e := range exposures {
-		if ctx.Err() != nil {
-			break
-		}
 		if seen[e.id] {
 			continue
 		}
-		r := get(e.path)
+		r := Reply{Err: ctx.Err()}
+		if r.Err == nil {
+			r = get(e.path)
+		}
+		if ctx.Err() != nil {
+			notTested[e.path] = interrupted
+			continue
+		}
 		if why := silent(r); why != "" {
 			notTested[e.path] = why
 			continue
 		}
 		if closed(r) {
-			shut = append(shut, e.path)
+			shut, late = append(shut, e.path), append(late, e.path)
 			continue
 		}
-		open = true
+		open, late = true, nil
 		if r.Status < 200 || r.Status >= 300 || !e.ok(r.Body) {
 			continue
 		}
 		// A site that answers everything: make sure a made-up sibling does not match too.
-		control := get(e.path + "-sqrt-" + strings.ToLower(rand.Text()[:8]))
+		control := get(e.path + madeUp())
 		if why := silent(control); why != "" {
 			notTested[e.path] = "it seemed to be there, but could not be compared with a made-up address: " + why
 			continue
@@ -123,6 +134,13 @@ func RunExposure(ctx context.Context, send Send) (found []model.Finding, notTest
 			Evidence: "GET " + e.path + " returned a file with the expected structure",
 			Why:      e.why, Fix: e.fix, Producer: "attack", Location: model.Location{File: "GET " + e.path},
 		})
+	}
+	// The last answers may be refusals because a firewall began to block sqrt. Then it
+	// also refuses an address that cannot exist.
+	if open && len(late) > 0 && ctx.Err() == nil && closed(get("/"+madeUp())) {
+		for _, path := range late {
+			notTested[path] = "a login or a firewall started to refuse every address during the run"
+		}
 	}
 	if !open {
 		for _, path := range shut {

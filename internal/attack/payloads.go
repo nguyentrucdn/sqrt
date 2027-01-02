@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"math/big"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,12 +22,7 @@ var dbError = regexp.MustCompile(`(?i)sql syntax|sqlstate|unclosed quotation|quo
 // cause an error. With AND, the true form should look like the normal answer and the
 // false form should differ, which an ordinary search term cannot fake.
 func sqlInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.Finding {
-	if e := send(ctx, s.set(s.Value+"'")); dbError.MatchString(bodyText(e)) {
-		return finding("B1", "sql-injection", "Input reaches a database query", model.Likely, model.High,
-			"a database error appeared after a single quote was added to "+s.In.Name,
-			"A database error from added punctuation suggests the input is put straight into a query.",
-			"Use parameters or a query builder, never string building, for database queries.")
-	}
+	quoted := send(ctx, s.set(s.Value+"'"))
 	base := send(ctx, s.Base)
 	pairs := [][2]string{
 		{s.Value + "' AND '1'='1", s.Value + "' AND '1'='2"},
@@ -40,6 +36,13 @@ func sqlInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.Fin
 				"The input changes which rows a database query returns, so an attacker can read or skip data.",
 				"Use parameters or a query builder, never string building, for database queries.")
 		}
+	}
+	// No proof, but an error that the input caused is still a sign.
+	if dbError.MatchString(bodyText(quoted)) && !dbError.MatchString(bodyText(base)) {
+		return finding("B1", "sql-injection", "Input reaches a database query", model.Likely, model.High,
+			"a database error appeared after a single quote was added to "+s.In.Name,
+			"A database error from added punctuation suggests the input is put straight into a query.",
+			"Use parameters or a query builder, never string building, for database queries.")
 	}
 	return nil
 }
@@ -205,11 +208,14 @@ func serverSideRequest(ctx context.Context, send Send, s Spot, cb Callback) *mod
 
 var outside = marker + "-redirect.invalid"
 
-func redirectTo(r Reply) string {
-	if r.Status >= 300 && r.Status < 400 {
-		return hget(r.Headers, "Location")
+// leaves reports an answer that sends the visitor to our outside address. An address of
+// the app that only holds ours, such as /login?next=..., does not count.
+func leaves(r Reply) bool {
+	if r.Status < 300 || r.Status > 399 {
+		return false
 	}
-	return ""
+	to, err := url.Parse(strings.TrimSpace(hget(r.Headers, "Location")))
+	return err == nil && strings.EqualFold(to.Hostname(), outside)
 }
 
 func openRedirect(ctx context.Context, send Send, s Spot, _ Callback) *model.Finding {
@@ -217,9 +223,9 @@ func openRedirect(ctx context.Context, send Send, s Spot, _ Callback) *model.Fin
 		return nil
 	}
 	for _, p := range []string{"http://" + outside + "/", "https://" + outside, "//" + outside} {
-		if loc := redirectTo(send(ctx, s.set(p))); strings.Contains(loc, outside) {
+		if leaves(send(ctx, s.set(p))) && leaves(send(ctx, s.set(p))) {
 			return finding("B12", "open-redirect", "Input controls where the app redirects", model.Confirmed, model.Medium,
-				"the app redirected to an outside address given in "+s.In.Name+": "+loc,
+				"the app redirected to an outside address given in "+s.In.Name, // the address itself may hold private values
 				"An attacker can send a visitor a trusted link that redirects to a harmful site.",
 				"Allow redirects only to a fixed list of paths on your own site.")
 		}
