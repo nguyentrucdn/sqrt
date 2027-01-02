@@ -123,11 +123,13 @@ func TestWaitingRequestsStopToo(t *testing.T) {
 func TestTimeoutsAreTrouble(t *testing.T) {
 	h := &health{}
 	for range 10 {
-		h.add("GET /", 200, time.Millisecond, false)
+		h.pace(200, time.Millisecond, false)
+		h.judge("GET /", 200, false)
 	}
 	slower, stopped := 0, false
 	for i := range 100 {
-		s, trouble := h.add("GET /", 200, 30*time.Second, i%10 != 0)
+		s, trouble := h.pace(200, 30*time.Second, i%10 != 0)
+		trouble += h.judge("GET /", 200, i%10 != 0)
 		if s {
 			slower++
 		}
