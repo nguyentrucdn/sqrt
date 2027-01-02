@@ -76,6 +76,20 @@ We have 8 pairs of small samples. Only 5 were measured with the final version, o
 
 Each review took between 2 and 18 minutes. This is why AI findings are marked **AI SUSPECTED** and never rate above MEDIUM. To measure the model you use, see "Develop" in the [README](../README.md#develop).
 
+## Live injection tests (release 2)
+
+`sqrt test` sends harmless attacks to a running app. Each injection probe was run against a sample app in Go with a vulnerable and a fixed version of the route, end to end through the real sender and callback listener.
+
+| Class | Vulnerable: found | Fixed: quiet |
+|---|---|---|
+| B1 SQL injection | Yes | Yes |
+| B4 reflected XSS | Yes (LIKELY) | Yes |
+| B6 path traversal | Yes | Yes |
+| B12 open redirect | Yes | Yes |
+| B7 server-side request | Yes | Yes |
+
+The probes are black-box HTTP and do not depend on the app's language. Command and template injection (B2, B3) and header injection (B10) are covered by unit tests, not yet by a live sample. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
+
 ## Known gaps
 
 - An input that passes through another file is missed by the code rules.
