@@ -139,6 +139,35 @@ func TestExposedChecksAreHarmlessAndUnchanged(t *testing.T) {
 	}
 }
 
+// A match proves that a file is there, not what is in it. HIGH is for files that hold the
+// secret itself by their format, and no text may claim more than the match shows.
+func TestExposedChecksDoNotOverstate(t *testing.T) {
+	b, _ := fs.ReadFile(Exposed, "exposed/checks.json")
+	var list struct {
+		Checks []struct{ ID, Severity, Title, Why string }
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatal(err)
+	}
+	high := []string{"auth-json", "credentials-json", "dockercfg-config", "git-credentials-disclosure", "htpasswd-detection",
+		"oauth-credentials-json", "postgres-credentials-exposure", "service-account-credentials"}
+	careful := regexp.MustCompile(`\b(can|may|normally)\b`)
+	secret := regexp.MustCompile(`(?i)passwords?|secrets?|tokens?|keys?|cookies?|sessions?`)
+	titles := map[string]string{}
+	for _, c := range list.Checks {
+		if (c.Severity == "HIGH") != slices.Contains(high, c.ID) {
+			t.Errorf("%s is %s", c.ID, c.Severity)
+		}
+		if secret.MatchString(c.Why) && !careful.MatchString(c.Why) {
+			t.Errorf("%s claims a secret as a fact: %s", c.ID, c.Why)
+		}
+		if other := titles[c.Title]; other != "" {
+			t.Errorf("%s and %s have the same title", c.ID, other)
+		}
+		titles[c.Title] = c.ID
+	}
+}
+
 func TestHarmlessRejectsEverythingElse(t *testing.T) {
 	good := "id: x\n\ninfo:\n  name: X\n\nhttp:\n  - method: GET\n    path:\n      - \"{{BaseURL}}/x\"\n\n    matchers:\n      - type: word\n        words:\n          - \"x\"\n"
 	if err := harmless("x", good); err != nil {

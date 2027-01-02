@@ -25,8 +25,8 @@
       "id": "git-credentials-disclosure",
       "class": "C3",
       "severity": "HIGH",
-      "title": "A file with Git passwords is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "title": "A Git login file is public",
+      "why": "This kind of file normally holds passwords or keys. Anyone who reads them could use them.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "cd11b069ef6cddca723a38d44b932b9042d5f22a34a5d1bd8bb2423e9b85a9a4"
     },
@@ -42,27 +42,27 @@
     {
       "id": "rails-database-config",
       "class": "C3",
-      "severity": "HIGH",
+      "severity": "MEDIUM",
       "title": "The Rails database settings are public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "It may contain passwords or keys. Anyone can read the file.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "3e5d2799a526c2b9dc2826da4c1d14d9e42e60e38ea2ded821bd2e8cc0e8c99e"
     },
     {
       "id": "symfony-database-config",
       "class": "C3",
-      "severity": "HIGH",
+      "severity": "MEDIUM",
       "title": "The Symfony database settings are public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "It may contain passwords or keys. Anyone can read the file.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "1009db9c3371f24b7286d03c321e760a00fefa3ff35f715ba207c18e8e7de4da"
     },
     {
       "id": "sftp-credentials-exposure",
       "class": "C3",
-      "severity": "HIGH",
+      "severity": "MEDIUM",
       "title": "An SFTP settings file is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "It may contain passwords or keys. Anyone can read the file.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "6420d2406b7bbe3aeab2944826b2ec3f18dfcfed82c5269f7b6e6e3e3a7cff8f"
     },
@@ -71,7 +71,7 @@
       "class": "C3",
       "severity": "HIGH",
       "title": "A Docker login file is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "This kind of file normally holds passwords or keys. Anyone who reads them could use them.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "b5f8748f326f4c195eb46bc2791f454f5b796de1f570b0cd548041f9e2e94a80"
     },
@@ -87,9 +87,9 @@
     {
       "id": "npmrc-authtoken",
       "class": "C3",
-      "severity": "HIGH",
-      "title": "An .npmrc file with a token is public",
-      "why": "Anyone can use the token to read or publish packages.",
+      "severity": "MEDIUM",
+      "title": "An .npmrc file with login settings is public",
+      "why": "It may contain a token to read or publish packages, or only the name of one.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "dbeb9ec6ee2942bbf37c31c7c7e977413a7f5d773e07d71fc01dcca132d5fee4"
     },
@@ -98,16 +98,16 @@
       "class": "C3",
       "severity": "HIGH",
       "title": "A PostgreSQL password file is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "This kind of file normally holds passwords or keys. Anyone who reads them could use them.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "445617404ed9c582cfd164222dc44f7567c8319fc3ab3c94256544e7f2b32b1a"
     },
     {
       "id": "rails-secret-token-disclosure",
       "class": "C3",
-      "severity": "HIGH",
-      "title": "The Rails secret key is public",
-      "why": "Anyone who has this key can forge sessions.",
+      "severity": "MEDIUM",
+      "title": "The Rails secret key settings are public",
+      "why": "The file may contain the key itself. Anyone who has it can forge sessions.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "a92125d6b602755897a5acfc205e27b427a30ea0a4e21abd04c1bcbb477e0220"
     },
@@ -115,8 +115,8 @@
       "id": "oauth-credentials-json",
       "class": "C3",
       "severity": "HIGH",
-      "title": "A file with OAuth secrets is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "title": "An OAuth client file is public",
+      "why": "This kind of file normally holds a client secret. Anyone who reads it could pose as the app.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "5fa007e33493a9c9ff136ce26ed04119d33cb4d2bf07653ee09482f4cffb3aa8"
     },
@@ -125,7 +125,7 @@
       "class": "C3",
       "severity": "HIGH",
       "title": "A Composer login file is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "This kind of file normally holds passwords or keys. Anyone who reads them could use them.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "094e7c1bec53e40535c402dce906f585f55434822f369ef9e83ed652a5011b97"
     },
@@ -134,7 +134,7 @@
       "class": "C3",
       "severity": "HIGH",
       "title": "A credentials.json file is public",
-      "why": "Anyone can read the passwords or keys in it and use them.",
+      "why": "This kind of file normally holds a client secret. Anyone who reads it could pose as the app.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "6caa5bebd698c5e8080898cf1a0b92ff5f9ceeef52f0fd563a1e3a28e1464546"
     },
@@ -142,8 +142,8 @@
       "id": "service-account-credentials",
       "class": "C3",
       "severity": "HIGH",
-      "title": "A service account key is public",
-      "why": "Anyone can use the key to act as the service account.",
+      "title": "A service account key file is public",
+      "why": "This kind of file normally holds a private key. Anyone who reads it could act as the service account.",
       "fix": "Do not deploy this file, and block access to it. Replace any password or key that was in it.",
       "sha256": "175fc2fbeadcbb5708a78d685073498e0a19937f57dd8c5c5090c910b6022313"
     },
@@ -177,9 +177,9 @@
     {
       "id": "pyramid-debug-toolbar",
       "class": "C1",
-      "severity": "HIGH",
+      "severity": "MEDIUM",
       "title": "The Pyramid debug toolbar is public",
-      "why": "It shows requests, settings and sessions, and may allow running code.",
+      "why": "It can show requests, settings and sessions, and may allow running code.",
       "fix": "Turn off pyramid_debugtoolbar in production.",
       "sha256": "9eed349a04353168949f0e9944dd61cb3b7bc115c4b968b13c97c9f6c655b84c"
     },
@@ -188,7 +188,7 @@
       "class": "C1",
       "severity": "MEDIUM",
       "title": "The Clockwork debug page is public",
-      "why": "It shows requests, database queries and sessions of other visitors.",
+      "why": "It can show requests, database queries and sessions of other visitors.",
       "fix": "Set APP_DEBUG to false, and do not install this tool in production.",
       "sha256": "975810ee02fd8715393a5af4e4d7efb1215e8464abcd16b3946cd3b851069c7c"
     },
@@ -206,7 +206,7 @@
       "class": "C1",
       "severity": "MEDIUM",
       "title": "The Laravel Debugbar is public",
-      "why": "It shows database queries, requests and session data.",
+      "why": "It can show database queries, requests and session data.",
       "fix": "Set APP_DEBUG to false, and do not install this tool in production.",
       "sha256": "3c69fd6036a8ff96b4deb8b5efdb26b6c84609c50619c3abccf48c2182084039"
     },
@@ -214,8 +214,8 @@
       "id": "laravel-debug-enabled",
       "class": "C1",
       "severity": "MEDIUM",
-      "title": "Laravel debug mode is on",
-      "why": "Error pages show code, settings and sometimes passwords.",
+      "title": "Laravel debug mode seems to be on",
+      "why": "Error pages can show code, settings and passwords.",
       "fix": "Set APP_DEBUG to false, and do not install this tool in production.",
       "sha256": "5751d831d1c953edbe2efbf0e11db4b93958b641f1b1d22d46d531dd6beab3b7"
     },
@@ -242,7 +242,7 @@
       "class": "C1",
       "severity": "LOW",
       "title": "The Spring Actuator list of routes is public",
-      "why": "It lists every address of the app, including hidden ones.",
+      "why": "It lists addresses of the app, and can include hidden ones.",
       "fix": "Expose only the health endpoint of Spring Actuator, or require a login for the others.",
       "sha256": "3aaf7551e82cd7257df1c16522ee79a3766fc9edd4c47b4c61d2ef014f40085b"
     },
@@ -258,18 +258,18 @@
     {
       "id": "springboot-httptrace",
       "class": "C1",
-      "severity": "HIGH",
-      "title": "The Spring Actuator request history is public",
-      "why": "Recent requests can hold the session cookies of other users.",
+      "severity": "MEDIUM",
+      "title": "The Spring Actuator request history (httptrace) is public",
+      "why": "It shows recent requests, and can hold the session cookies of other users.",
       "fix": "Expose only the health endpoint of Spring Actuator, or require a login for the others.",
       "sha256": "bb50c5dd2eb8611fceef618d5a3dc6e911c5c9280eecf1b4afaad8af4731cb31"
     },
     {
       "id": "springboot-httpexchanges",
       "class": "C1",
-      "severity": "HIGH",
-      "title": "The Spring Actuator request history is public",
-      "why": "Recent requests can hold the session cookies of other users.",
+      "severity": "MEDIUM",
+      "title": "The Spring Actuator request history (httpexchanges) is public",
+      "why": "It shows recent requests, and can hold the session cookies of other users.",
       "fix": "Expose only the health endpoint of Spring Actuator, or require a login for the others.",
       "sha256": "da7624d78a52ebdec55996c408c44c1f6ab7f944ff219711e7e354a67a8862e9"
     }
