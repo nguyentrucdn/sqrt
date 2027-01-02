@@ -94,5 +94,5 @@ An independent review found 16 points. All are fixed, and where they differ from
 - The change tests were proved on the Go sample only.
 - A clock that changes once a minute or less often can look like a change in A10 and H3, if `becomes` is missing.
 - An app that answers a repeated last step with 409, without saying "already", looks like one that refuses a skipped step, if `becomes` is missing.
-- A5 does not wait for work in the background.
+- A5 waits about 4 seconds for work in the background. A slower change is missed.
 - Lockout messages are recognised in English only. In other languages, a changed answer makes A6 NOT TESTED.

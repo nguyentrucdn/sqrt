@@ -106,3 +106,30 @@ func TestLoginNeverChangesTheMethod(t *testing.T) {
 		}
 	}
 }
+
+// Some frameworks turn a POST into a DELETE when a field says so. Nothing is ever deleted.
+func TestMapCannotAskForADeletion(t *testing.T) {
+	const bad = `{"item": [{"_Method": "delete"}]}`
+	for name, c := range map[string]struct {
+		m  Map
+		ok bool
+	}{
+		"route body":    {Map{Routes: []Route{{Method: "POST", Path: "/a", Who: Login, Body: []byte(bad)}}}, false},
+		"route path":    {Map{Routes: []Route{{Method: "POST", Path: "/a?_method=DELETE", Who: Login}}}, false},
+		"route example": {Map{Routes: []Route{{Method: "POST", Path: "/{id}", Example: "/1?x=1&%5Fmethod=Delete", Who: Login}}}, false},
+		"list":          {Map{Routes: []Route{{Method: "GET", Path: "/a", List: "/a?_method=delete", Who: Login}}}, false},
+		"result":        {Map{Routes: []Route{{Method: "POST", Path: "/a", Who: Login, Result: &Check{Path: "/a?_method=delete", Field: "x"}}}}, false},
+		"webhook body":  {Map{Routes: []Route{{Method: "POST", Path: "/a", Who: Login, Webhook: &Webhook{Path: "/h", Body: []byte(bad)}}}}, false},
+		"webhook path":  {Map{Routes: []Route{{Method: "POST", Path: "/a", Who: Login, Webhook: &Webhook{Path: "/h?_method=delete"}}}}, false},
+		"step body":     {Map{Flows: []Flow{{Name: "f", Steps: []Step{{Method: "GET", Path: "/a"}, {Method: "POST", Path: "/b", Body: []byte(bad)}}, Result: Check{Path: "/r", Text: "x"}}}}, false},
+		"step path":     {Map{Flows: []Flow{{Name: "f", Steps: []Step{{Method: "GET", Path: "/a"}, {Method: "POST", Path: "/b?_method=delete"}}, Result: Check{Path: "/r", Text: "x"}}}}, false},
+		"login path":    {Map{Login: &LoginSteps{Path: "/login?_method=delete", Format: "json", Fields: map[string]string{"u": "{user}", "p": "{password}"}}}, false},
+		"login field":   {Map{Login: &LoginSteps{Path: "/login", Format: "json", Fields: map[string]string{"u": "{user}", "p": "{password}", "_method": "DELETE"}}}, false},
+		"other values":  {Map{Routes: []Route{{Method: "POST", Path: "/a?_method=PUT&q=delete", Who: Login, Body: []byte(`{"_method": "patch", "method": "card", "note": "delete"}`)}}}, true},
+	} {
+		err := c.m.Check()
+		if c.ok != (err == nil) || err != nil && !strings.Contains(err.Error(), "deleted") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

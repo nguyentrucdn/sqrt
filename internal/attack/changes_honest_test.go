@@ -349,3 +349,42 @@ func TestChangesSayWhatTheyLeave(t *testing.T) {
 		t.Errorf("the normal body gives no extra rights: %q", left["/update"])
 	}
 }
+
+// An app may store an extra field a little later than it answers.
+func TestAnExtraFieldStoredLaterIsSeen(t *testing.T) {
+	route := access.Route{Method: "POST", Path: "/me", Who: access.Login, Body: []byte(`{"name":"x"}`), Result: &access.Check{Path: "/me", Field: "role"}}
+	for name, c := range map[string]struct {
+		code  int
+		pages []string // what the page shows after the second request, one for each read
+		want  model.Confidence
+		reads int
+	}{
+		"at once":    {200, []string{"admin"}, model.Confirmed, 1},
+		"later":      {202, []string{"user", "user", "admin"}, model.Confirmed, 3},
+		"on the way": {202, []string{"pending", "admin"}, model.Confirmed, 2},
+		"never":      {200, []string{"user"}, "", 1 + lateReads},
+		"refused":    {400, []string{"user", "admin"}, "", 1},
+	} {
+		extra, reads := false, 0
+		found, not, tested, _ := try(context.Background(), Changes{Routes: []access.Route{route}}, func(r Request) Reply {
+			switch {
+			case strings.Contains(string(r.Body), "admin"):
+				extra = true
+				return Reply{Status: c.code}
+			case r.Method == "POST":
+				return Reply{Status: 200}
+			case !extra:
+				return reply(`{"role":"user"}`)
+			}
+			reads++
+			return reply(fmt.Sprintf(`{"role":%q}`, c.pages[min(reads, len(c.pages))-1]))
+		})
+		got := model.Confidence("")
+		if len(found) > 0 {
+			got = found[0].Confidence
+		}
+		if got != c.want || reads != c.reads || (tested == 1) != (name != "refused") {
+			t.Errorf("%s: %q after %d reads, tested %d, %v", name, got, reads, tested, not)
+		}
+	}
+}

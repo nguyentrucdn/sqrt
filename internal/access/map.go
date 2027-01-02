@@ -264,9 +264,49 @@ var (
 	goodPath  = regexp.MustCompile(`^/[^\s\\#]*$`)
 )
 
+var errDeletes = errors.New("it asks the app to delete something, and nothing is ever deleted")
+
+// deletes reports a field that can turn a POST into a DELETE in some frameworks.
+func deletes(name, value string) bool {
+	return anyMethod.MatchString(name) && strings.EqualFold(strings.TrimSpace(value), "delete")
+}
+
+// checkBody refuses a JSON body with such a field anywhere.
+func checkBody(body json.RawMessage) error {
+	var v any
+	if len(body) == 0 || json.Unmarshal(body, &v) != nil {
+		return nil
+	}
+	var found func(any) bool
+	found = func(v any) bool {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, x := range v {
+				if s, ok := x.(string); ok && deletes(k, s) || found(x) {
+					return true
+				}
+			}
+		case []any:
+			return slices.ContainsFunc(v, found)
+		}
+		return false
+	}
+	if found(v) {
+		return errDeletes
+	}
+	return nil
+}
+
 func checkPath(p string) error {
 	if !goodPath.MatchString(p) || strings.HasPrefix(p, "//") || strings.ContainsFunc(p, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return fmt.Errorf("%q is not a path such as /orders/{id}", p)
+	}
+	_, query, _ := strings.Cut(p, "?")
+	values, _ := url.ParseQuery(query) // what it could read is enough
+	for k, all := range values {
+		if slices.ContainsFunc(all, func(v string) bool { return deletes(k, v) }) {
+			return errDeletes
+		}
 	}
 	return nil
 }
@@ -301,6 +341,11 @@ func (m Map) Check() error {
 		if !strings.Contains(all, "{user}") || !strings.Contains(all, "{password}") {
 			return errors.New("login: fields must use {user} and {password}, not real values")
 		}
+		for k, v := range l.Fields {
+			if deletes(k, v) {
+				return fmt.Errorf("login: %w", errDeletes)
+			}
+		}
 	}
 	for _, r := range m.Routes {
 		if !method.MatchString(r.Method) {
@@ -326,6 +371,9 @@ func (m Map) Check() error {
 			}
 		}
 		where := r.Method + " " + r.Path
+		if err := checkBody(r.Body); err != nil {
+			return fmt.Errorf("%s: body: %w", where, err)
+		}
 		if r.Result != nil {
 			if err := checkResult(*r.Result, where); err != nil {
 				return err
@@ -334,6 +382,9 @@ func (m Map) Check() error {
 		if r.Webhook != nil {
 			if err := checkRealPath(r.Webhook.Path); err != nil {
 				return fmt.Errorf("%s: webhook %w", where, err)
+			}
+			if err := checkBody(r.Webhook.Body); err != nil {
+				return fmt.Errorf("%s: webhook body: %w", where, err)
 			}
 			if h := r.Webhook.SignatureHeader; h != "" && (!headerName.MatchString(h) || reserved.MatchString(h)) {
 				return fmt.Errorf("%s: webhook signature_header must be the name of an ordinary header, such as X-Signature", where)
@@ -356,6 +407,9 @@ func (m Map) Check() error {
 			}
 			if err := checkRealPath(s.Path); err != nil {
 				return fmt.Errorf("flow %q: %w", f.Name, err)
+			}
+			if err := checkBody(s.Body); err != nil {
+				return fmt.Errorf("flow %q: body: %w", f.Name, err)
 			}
 		}
 		if err := checkResult(f.Result, "flow "+f.Name); err != nil {

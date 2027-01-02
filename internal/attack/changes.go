@@ -494,8 +494,11 @@ func massAssignment(ctx context.Context, send Send, auth map[string]string, r ac
 	inner, rest := inside(body)
 	inner[field] = value
 	merged, _ := json.Marshal(body)
-	why = refused(write(merged, "user A may have extra rights"))
-	after := read(ctx, send, auth, r.Result.Path)
+	answer := write(merged, "user A may have extra rights")
+	why = refused(answer)
+	wanted := *r.Result
+	wanted.Becomes = b
+	after := settle(ctx, send, auth, wanted, before, answer)
 	if why := unreadable(after, *r.Result); why != "" {
 		return nil, why
 	}

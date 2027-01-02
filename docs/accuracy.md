@@ -100,8 +100,8 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 **The change tests (A5, A6, A10, H3) were proved on the Go sample only.** A6 is at most LIKELY: six refusals that look alike are a sign, not proof, because a limit may start later. A10 depends on a flow that you write in the map and that starts from a clean state. **A second run without resetting the test data cannot judge A5, A10 and H3.** The result page may already show the change, so they are NOT TESTED unless the app clearly refuses.
 
 - A10 and H3 are CONFIRMED only if the app accepted the request and the result shows the value in `becomes`, or the text. Any other change of a field is at most LIKELY, because it may mean "rejected". A page that changes by itself once a minute or less often could be taken for such a change.
-- After an accepted request, sqrt waits about 4 seconds for the result in A10 and H3. Slower background work is NOT TESTED. In A5 it does not wait.
-- A5 sends the write twice, first without the extra field. It tries the field in the body, or inside the one object that the body wraps, and says so when other objects were not tried.
+- After an accepted request, sqrt waits about 4 seconds for the result. Slower background work is NOT TESTED in A10 and H3, but in A5 it is missed.
+- A5 sends the write twice, first without the extra field. It tries the field in the body, or inside the one object that the body wraps (then not beside that object), and says so when other objects were not tried.
 - "Already done" is recognised in English only. Without `becomes`, an app that answers a repeated payment with 409 and other words can look like one that refuses a skipped step. Login steps are recognised by common English paths.
 
 The probes are black-box HTTP and do not depend on the app's language. Command and template injection (B2, B3) are covered by unit tests, not yet by a live sample. Header injection (B10) is reported as NOT TESTED: the standard HTTP client will not send the line break it needs. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
