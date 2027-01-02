@@ -30,7 +30,7 @@ const (
 // Options says what to test and how.
 type Options struct {
 	Map    access.Map
-	Client *guard.LocalClient
+	Client *guard.AppClient
 	A, B   Account
 	Admin  Account // optional
 	Writes bool
@@ -39,13 +39,13 @@ type Options struct {
 
 type test struct {
 	Options
-	client                 *guard.LocalClient
+	client                 *guard.AppClient
 	log                    func(string)
 	out                    model.Sink
 	sent                   int
 	a, b, admin, anonymous *session
 	tested, open           int
-	stopped                bool
+	stopped                string // why, if it ended early
 }
 
 var (
@@ -96,15 +96,14 @@ func Run(ctx context.Context, o Options, out model.Sink) error {
 		}
 	}
 	for _, r := range o.Map.Routes {
-		if ctx.Err() != nil { // what was proven so far is still reported
-			t.stopped = true
+		if t.stop(ctx); t.stopped != "" { // what was proven so far is still reported
 			break
 		}
 		err := t.route(ctx, r)
 		var s skip
 		switch {
-		case ctx.Err() != nil:
-			t.stopped = true
+		case t.stop(ctx):
+			t.note(r, "the run stopped here")
 		case errors.As(err, &s):
 			t.note(r, string(s))
 		case err != nil:
@@ -115,14 +114,24 @@ func Run(ctx context.Context, o Options, out model.Sink) error {
 	}
 	out.AddCoverage(model.Coverage{Part: "access test", Status: model.Completed, Required: true,
 		Detail: fmt.Sprintf("tested %d of %d routes with %d requests; %d gave data to the wrong person", t.tested, len(o.Map.Routes), t.sent, t.open)})
-	if t.stopped {
-		out.AddCoverage(model.Coverage{Part: "access test", Status: model.Failed, Required: true, Detail: "stopped before all routes were tested"})
+	if t.stop(ctx) {
+		out.AddCoverage(model.Coverage{Part: "access test", Status: model.Failed, Required: true, Detail: "stopped before all routes were tested: " + t.stopped})
 		return nil
 	}
 	if t.tested == 0 {
 		out.AddCoverage(model.Coverage{Part: "access test", Status: model.Failed, Required: true, Detail: "no route could be tested"})
 	}
 	return nil
+}
+
+// stop notices that no more requests may be sent, whatever the last test made of that.
+func (t *test) stop(ctx context.Context) bool {
+	if err := t.client.Stopped(); ctx.Err() != nil {
+		t.stopped = "interrupted or out of time"
+	} else if err != nil {
+		t.stopped = strings.TrimPrefix(err.Error(), guard.ErrStopped.Error()+": ")
+	}
+	return t.stopped != ""
 }
 
 func (t *test) note(r access.Route, why string) {
@@ -151,8 +160,13 @@ var csrf = regexp.MustCompile(`(?i)csrf|xsrf|forgery|authenticity.?token`)
 
 func fine(status int) bool { return status >= 200 && status < 300 }
 
+// trouble reports an answer that says how busy the app is, not what a user may see.
+func trouble(status int) bool {
+	return status == 429 || status == 502 || status == 503 || status == 504
+}
+
 // get returns the words of an answer, or nil if the app refused.
-func (t *test) get(ctx context.Context, s *session, path string) (words, guard.LocalReply, error) {
+func (t *test) get(ctx context.Context, s *session, path string) (words, guard.AppReply, error) {
 	r, err := t.send(ctx, s, "GET", path, "", nil)
 	if err != nil || !fine(r.Status) {
 		return nil, r, err
@@ -246,8 +260,8 @@ func (t *test) working(ctx context.Context, s *session) bool {
 		if err != nil || mine == nil {
 			continue
 		}
-		theirs, _, err := t.get(ctx, t.anonymous, p)
-		if err == nil && (theirs == nil || len(mine.without(theirs)) > 0) {
+		theirs, r, err := t.get(ctx, t.anonymous, p)
+		if err == nil && r.Status < 500 && !trouble(r.Status) && (theirs == nil || len(mine.without(theirs)) > 0) {
 			s.page = p
 			return true
 		}
@@ -280,6 +294,9 @@ func (t *test) private(ctx context.Context, owner *session, path, id, none strin
 			r, err := t.send(ctx, s, "GET", p, "", nil)
 			if err != nil {
 				return x, err
+			}
+			if trouble(r.Status) || r.Status >= 500 && p == "/" {
+				return x, skip(fmt.Sprintf("the app answered with status %d, which proves nothing", r.Status))
 			}
 			empty = append(empty, read(r.Body))
 		}

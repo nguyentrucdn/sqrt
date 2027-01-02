@@ -5,6 +5,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | Read this | To learn |
 |---|---|
 | [design/release-1.md](design/release-1.md) | What release 1 does and how it behaves (approved) |
+| [design/release-2-live-tests.md](design/release-2-live-tests.md) | Release 2, part 1: attack tests on a running app (approved) |
 | [design/architecture.md](design/architecture.md) | How the parts fit together and how to extend them |
 | [roadmap.md](roadmap.md) | Every exploit class and the release that covers it |
 | [accuracy.md](accuracy.md) | What the checks find, miss and get wrong, as measured |
@@ -16,6 +17,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
 | [plans/milestone-6-paths-and-reports.md](plans/milestone-6-paths-and-reports.md) | The sixth milestone |
 | [plans/milestone-7-accuracy-and-release.md](plans/milestone-7-accuracy-and-release.md) | The seventh milestone |
+| [plans/release-2-m1-test-servers.md](plans/release-2-m1-test-servers.md) | Release 2, first milestone: test servers |
 
 **Research behind the design**
 

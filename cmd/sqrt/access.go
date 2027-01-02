@@ -29,9 +29,9 @@ func (a app) access(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return exitFailed, err
 	}
-	var client *guard.LocalClient
+	var address guard.Address
 	if o.url != "" {
-		if client, err = guard.Local(o.url); err != nil {
+		if address, err = guard.ParseAddress(o.url); err != nil {
 			return exitFailed, usageError(err.Error())
 		}
 	}
@@ -54,14 +54,15 @@ func (a app) access(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 		say("Wrote %s. Check who may use each route, add missing ones, then set confirmed to true.", file)
 	}
-	if client == nil {
-		say("To run the test, start your app and add --url http://localhost:PORT")
+	if o.url == "" {
+		say("To run the test, start your app and add --url http://localhost:PORT, or the address of your own test server")
 		return exitOK, nil
 	}
-	if o.writes {
-		say("Changes will be tested: user B will try to change user A's data. Use a test database.")
+	client, err := a.reach(ctx, address, o, stderr)
+	if err != nil {
+		return exitFailed, err
 	}
-	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: o.url, Kind: "running app", Name: s.Target.Name}}
+	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: short(address), Kind: "running app", Name: s.Target.Name}}
 	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"access test": accessTest{probe.Options{
 		Map: m, Client: client, A: testUser("A"), B: testUser("B"), Admin: testUser("ADMIN"), Writes: o.writes, Log: func(s string) { say("%s", s) },
 	}}})

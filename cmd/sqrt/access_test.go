@@ -44,11 +44,11 @@ func TestAccessCommand(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), `"list": "/bills"`) {
 		t.Fatalf("%s %v", b, err)
 	}
-	if code, out, _ := aiApp(t, "", "", false, "access", dir, "--url", s.URL); code != 2 || !strings.Contains(out, "two ordinary test users") || !strings.Contains(out, "INCOMPLETE") {
+	if code, out, _ := aiApp(t, "", "", false, "access", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1"); code != 2 || !strings.Contains(out, "two ordinary test users") || !strings.Contains(out, "INCOMPLETE") {
 		t.Errorf("%d %s", code, out)
 	}
 	t.Setenv("SQRT_B_TOKEN", "ben")
-	code, out, e := aiApp(t, "", "", false, "access", dir, "--url", s.URL)
+	code, out, e := aiApp(t, "", "", false, "access", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1")
 	if code != 1 || !strings.Contains(out, "One user can open another user's data") || !strings.Contains(out, "LIKELY") || !strings.Contains(out, "app.js:3") || strings.Contains(out, "runtime behaviour") {
 		t.Errorf("%d %s", code, out)
 	}
@@ -56,12 +56,10 @@ func TestAccessCommand(t *testing.T) {
 		t.Errorf("the log shows requests, never tokens: %s", e)
 	}
 	os.WriteFile(file, []byte(strings.Replace(string(b), `"confirmed": false`, `"confirmed": true`, 1)), 0o644)
-	if _, out, _ = aiApp(t, "", "", false, "access", dir, "--url", s.URL); !strings.Contains(out, "HIGH · CONFIRMED") {
+	if _, out, _ = aiApp(t, "", "", false, "access", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1"); !strings.Contains(out, "HIGH · CONFIRMED") {
 		t.Errorf("%s", out)
 	}
-	for _, url := range []string{"http://example.com", "http://192.168.0.1:80", "localhost:1"} {
-		if code, _, _ := aiApp(t, "", "", false, "access", dir, "--url", url); code != 2 {
-			t.Errorf("%s: %d", url, code)
-		}
+	if code, _, e := aiApp(t, "", "", false, "access", dir, "--url", "localhost:1"); code != 2 || !strings.Contains(e, "must look like") {
+		t.Errorf("%d %s", code, e)
 	}
 }
