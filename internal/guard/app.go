@@ -184,7 +184,8 @@ func (c *AppClient) Plain() bool { return c.plain }
 // DELETE is always refused.
 func (c *AppClient) Send(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
 	if !goodPath(path) {
-		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, path)
+		shown, _, _ := strings.Cut(path, "?") // the rest may be private
+		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, shown)
 	}
 	if strings.EqualFold(method, http.MethodDelete) { // the last line of defence
 		return AppReply{}, fmt.Errorf("%w: nothing is ever deleted", ErrBlocked)

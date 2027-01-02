@@ -204,18 +204,18 @@ func (t *test) item(ctx context.Context, r access.Route) (path, id, none string,
 		return "", "", "", err
 	}
 	if !fine(mine.Status) {
-		return "", "", "", skip(fmt.Sprintf("user A cannot open the list %s (status %d)", r.List, mine.Status))
+		return "", "", "", skip(fmt.Sprintf("user A cannot open the list %s (status %d)", access.WithoutQuery(r.List), mine.Status))
 	}
 	_, theirs, err := t.get(ctx, t.b, r.List)
 	if err != nil {
 		return "", "", "", err
 	}
 	if !fine(theirs.Status) {
-		return "", "", "", skip(fmt.Sprintf("user B cannot open the list %s (status %d)", r.List, theirs.Status))
+		return "", "", "", skip(fmt.Sprintf("user B cannot open the list %s (status %d)", access.WithoutQuery(r.List), theirs.Status))
 	}
 	all, shared := ids(mine.Body, r), ids(theirs.Body, r)
 	if len(all) == 0 {
-		return "", "", "", skip("no items of user A found in " + r.List + ". Create one as user A, or set example")
+		return "", "", "", skip("no items of user A found in " + access.WithoutQuery(r.List) + ". Create one as user A, or set example")
 	}
 	fill := func(id string) string {
 		return r.Path[:places[0][0]] + url.PathEscape(id) + r.Path[places[0][1]:]
@@ -223,12 +223,12 @@ func (t *test) item(ctx context.Context, r access.Route) (path, id, none string,
 	for _, id := range all {
 		if !slices.Contains(shared, id) {
 			if len(shared) >= 10 && more.Match(theirs.Body) {
-				return "", "", "", skip("user B's list " + r.List + " has more pages, so an item could be shared with B. Set example to an item that only A may see")
+				return "", "", "", skip("user B's list " + access.WithoutQuery(r.List) + " has more pages, so an item could be shared with B. Set example to an item that only A may see")
 			}
 			return fill(id), id, fill(missing(id)), nil
 		}
 	}
-	return "", "", "", skip("every item in " + r.List + " is also shown to user B, so none is private to A")
+	return "", "", "", skip("every item in " + access.WithoutQuery(r.List) + " is also shown to user B, so none is private to A")
 }
 
 // secret is what an answer says only because it is the owner's.

@@ -75,6 +75,7 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 		h["Content-Type"] = kind
 	}
 	r, err := t.client.Send(ctx, method, path, h, body, maxBody)
+	path = access.WithoutQuery(path) // it may hold private values
 	if ctx.Err() != nil {
 		err = errors.New("stopped")
 	}
