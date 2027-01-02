@@ -22,6 +22,7 @@ type Request struct {
 	Headers map[string]string
 	Body    []byte
 	Kind    string // content type
+	Leaves  string // what a request with changes may leave behind, for the closing note
 }
 
 // Reply is its answer.

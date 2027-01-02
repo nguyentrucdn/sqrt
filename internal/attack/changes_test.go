@@ -99,7 +99,7 @@ func TestSkippedStep(t *testing.T) {
 	flow := access.Flow{Name: "checkout", Steps: []access.Step{
 		{Method: "POST", Path: "/cart/add", Body: mustJSON(`{"item":"1"}`)},
 		{Method: "POST", Path: "/checkout/pay"},
-	}, Result: access.Check{Path: "/checkout/status", Field: "status"}}
+	}, Result: access.Check{Path: "/checkout/status", Field: "status", Becomes: mustJSON(`"paid"`)}}
 	ch := Changes{Flows: []access.Flow{flow}}
 
 	// Vulnerable: paying works even though the cart step was skipped.
@@ -144,7 +144,7 @@ func TestSkippedStep(t *testing.T) {
 func TestForgedWebhook(t *testing.T) {
 	route := access.Route{Method: "POST", Path: "/webhook/pay", Who: access.Public,
 		Webhook: &access.Webhook{Path: "/webhook/pay", Body: mustJSON(`{"amount":1}`), SignatureHeader: "X-Signature"},
-		Result:  &access.Check{Path: "/webhook/status", Field: "status"}}
+		Result:  &access.Check{Path: "/webhook/status", Field: "status", Becomes: mustJSON(`"received"`)}}
 	ch := Changes{Routes: []access.Route{route}}
 
 	// Vulnerable: the webhook is processed without a valid signature.

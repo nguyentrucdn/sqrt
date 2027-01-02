@@ -2,6 +2,7 @@ package attack
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,8 +20,9 @@ import (
 
 // The change tests (A5, A6, A10, H3) send requests that can alter data, only with
 // --allow-changes. A 200 answer never counts: A5, A10 and H3 read a result page before
-// and after, and call a change CONFIRMED only when that page moved. Each test returns a
-// finding, or why it could not reach a verdict. Neither means that it found nothing.
+// and after, and call a change CONFIRMED only when that page then shows what was expected
+// and the app did not refuse. Each test returns a finding, or why it could not reach a
+// verdict. Neither means that it found nothing.
 
 // Changes is what the change tests need. The Send that goes with it must not add a
 // login: AuthA is added only where a test means to act as user A.
@@ -36,11 +38,16 @@ type Changes struct {
 }
 
 // attemptGap spaces the attempt-limit test's requests so it never hammers the app.
-// steadyGap lets a clock on a result page move on. Tests set them to zero.
+// steadyGap lets a clock on a result page move on. lateGap is the pause between readings
+// of a result page while the app may still be working. Tests set them to zero.
 var (
 	attemptGap = 400 * time.Millisecond
 	steadyGap  = 1100 * time.Millisecond
+	lateGap    = 500 * time.Millisecond
 )
+
+// lateReads is how often a result page is read again after the app accepted a request.
+const lateReads = 8
 
 // maxAttempts is how many wrong passwords user B's account gets in one run.
 const maxAttempts = 6
@@ -255,6 +262,102 @@ func changed(before, after Reply, c access.Check) bool {
 	return false
 }
 
+// same reports that a page shows a value, perhaps in other words: true as 1 or "yes", a
+// number as text, or a text in other letters. Both are JSON text.
+func same(shown, want string) bool {
+	word := func(s string) string {
+		switch v, _ := parse([]byte(s)); v := v.(type) {
+		case string:
+			return strings.TrimSpace(v)
+		case json.Number, bool:
+			return fmt.Sprint(v)
+		}
+		return ""
+	}
+	got := word(shown)
+	switch want {
+	case "true":
+		return slices.Contains([]string{"true", "1", "yes"}, strings.ToLower(got))
+	case "false":
+		return slices.Contains([]string{"false", "0", "no"}, strings.ToLower(got))
+	}
+	return got != "" && strings.EqualFold(got, word(want))
+}
+
+// expected reports that a page already shows the value that the map expects.
+func expected(r Reply, c access.Check) bool {
+	return len(c.Becomes) > 0 && unreadable(r, c) == "" && same(looked(r, c), string(c.Becomes))
+}
+
+// took reports that a result page shows the change: the expected value, if the map names
+// one, and otherwise any change.
+func took(before, after Reply, c access.Check) bool {
+	if len(c.Becomes) > 0 {
+		return expected(after, c)
+	}
+	return changed(before, after, c)
+}
+
+// fresh is a baseline that does not hold the expected value yet.
+func fresh(ctx context.Context, send Send, auth map[string]string, c access.Check) (Reply, string) {
+	before, why := baseline(ctx, send, auth, c)
+	if why == "" && expected(before, c) {
+		why = fmt.Sprintf("the field %q already has the value in becomes, so a change could not be seen. Reset the test data", c.Field)
+	}
+	return before, why
+}
+
+// agreed reports an answer that does not turn the request down.
+func agreed(r Reply) bool { return r.Status < 400 && refused(r) == "" }
+
+// settle reads the result page after a request. If the app accepted it, the work may be
+// done a little later, so the page is read again until the change shows or time is up.
+func settle(ctx context.Context, send Send, auth map[string]string, c access.Check, before, answer Reply) Reply {
+	after := read(ctx, send, auth, c.Path)
+	for i := 0; i < lateReads && agreed(answer) && !took(before, after, c) && pause(ctx, lateGap); i++ {
+		after = read(ctx, send, auth, c.Path)
+	}
+	return after
+}
+
+var doneBefore = regexp.MustCompile(`(?i)\balready\b|\bduplicate`)
+
+// judge says how sure it is that a request took effect, or why it cannot tell. Neither
+// means that the app clearly refused. right is as in refused.
+func judge(before, answer, after Reply, c access.Check, right ...int) (model.Confidence, string) {
+	if why := unreadable(after, c); why != "" {
+		return "", why
+	}
+	moved, open := took(before, after, c), c.Field != "" && len(c.Becomes) == 0
+	if !agreed(answer) { // never proof, whatever the page shows
+		why := refused(answer, right...)
+		switch {
+		case moved && why == "":
+			why = fmt.Sprintf("the app refused the request (status %d), yet the result page changed. Check by hand whether it took effect", answer.Status)
+			if open {
+				why += ", or add becomes to the result"
+			}
+		case moved:
+			why += ". Yet the result page changed, so check by hand whether it took effect"
+		case why == "" && doneBefore.MatchString(bodyText(answer)):
+			why = "the app answered that this was done already, perhaps in an earlier run. Reset the test data"
+		}
+		return "", why
+	}
+	switch {
+	case moved && open:
+		return model.Likely, ""
+	case moved:
+		return model.Confirmed, ""
+	case changed(before, after, c):
+		return "", fmt.Sprintf("the field %q changed, but not to the value in becomes, so it is not clear what the app did. Reset the test data", c.Field)
+	}
+	return "", "the app accepted the request, but no change was seen. The data may already hold it from an earlier run, so reset the test data"
+}
+
+// unsure is added to the evidence when any change of a field had to do.
+const unsure = ". Its new value could also mean a refusal, so add becomes to the result to be sure"
+
 // parse reads one JSON value, and keeps every digit of a number.
 func parse(body []byte) (v any, ok bool) {
 	d := json.NewDecoder(bytes.NewReader(body))
@@ -335,9 +438,10 @@ func refused(r Reply, right ...int) string {
 // of them is secret, so the evidence may name the one that took effect.
 var extraFields = map[string]any{"role": "admin", "isAdmin": true, "is_admin": true, "admin": true}
 
-// massAssignment (A5) resends a write with one privileged field that its body does not
-// have, and confirms the flaw only when the result page then shows the value sent. Only
-// the field that the result page shows can be proved, so no other field is sent.
+// massAssignment (A5) sends a write as it is, and then with one privileged field that its
+// body does not have. It confirms the flaw only when the result page shows the value sent
+// after the second request, and not after the first. Only the field that the result page
+// shows can be proved, so no other field is sent.
 func massAssignment(ctx context.Context, send Send, auth map[string]string, r access.Route) (*model.Finding, string) {
 	if r.Result == nil {
 		return nil, "a test with extra fields needs a result page; add result to this route"
@@ -346,6 +450,11 @@ func massAssignment(ctx context.Context, send Send, auth map[string]string, r ac
 	value, ours := extraFields[field]
 	if !ours {
 		return nil, "a test with extra fields needs a result whose field is one that sqrt adds: " + strings.Join(slices.Sorted(maps.Keys(extraFields)), ", ")
+	}
+	b, _ := json.Marshal(value)
+	want := string(b)
+	if len(r.Result.Becomes) > 0 && !same(string(r.Result.Becomes), want) {
+		return nil, fmt.Sprintf("sqrt sends %s = %s, so becomes must be that value, or be left out", field, want)
 	}
 	if len(r.Body) == 0 {
 		return nil, "a test with extra fields needs the normal body; add body to this route"
@@ -362,29 +471,76 @@ func massAssignment(ctx context.Context, send Send, auth map[string]string, r ac
 	if !ok {
 		return nil, "set example to a full path, so its parameters can be filled"
 	}
+	first := read(ctx, send, auth, r.Result.Path) // before anything is changed
+	if why := unreadable(first, *r.Result); why != "" {
+		return nil, why
+	}
+	if same(looked(first, *r.Result), want) {
+		return nil, fmt.Sprintf("user A already has %s = %s, so a change could not be seen. Reset the test data", field, want)
+	}
+	write := func(body []byte, leaves string) Reply {
+		return send(ctx, withHeaders(Request{Method: r.Method, Path: path, Headers: map[string]string{}, Body: body, Kind: "application/json", Leaves: leaves}, auth))
+	}
+	if why := refused(write(r.Body, r.Name()+" was sent with its normal body")); why != "" {
+		return nil, "the normal body was sent first, without an extra field: " + why
+	}
 	before, why := baseline(ctx, send, auth, *r.Result)
 	if why != "" {
 		return nil, why
 	}
-	want, _ := json.Marshal(value)
-	if looked(before, *r.Result) == string(want) {
-		return nil, fmt.Sprintf("user A already has %s = %s, so a change could not be seen. Reset the test data", field, want)
+	if same(looked(before, *r.Result), want) {
+		return nil, fmt.Sprintf("the normal request already sets %s = %s, so an extra field would prove nothing", field, want)
 	}
-	body[field] = value
+	inner, rest := inside(body)
+	inner[field] = value
 	merged, _ := json.Marshal(body)
-	answer := send(ctx, withHeaders(Request{Method: r.Method, Path: path, Headers: map[string]string{}, Body: merged, Kind: "application/json"}, auth))
+	why = refused(write(merged, "user A may have extra rights"))
 	after := read(ctx, send, auth, r.Result.Path)
 	if why := unreadable(after, *r.Result); why != "" {
 		return nil, why
 	}
-	if changed(before, after, *r.Result) && looked(after, *r.Result) == string(want) {
+	shows := same(looked(after, *r.Result), want)
+	switch {
+	case shows && why == "":
 		return finding("A5", "mass-assignment", "A write accepts fields it should not", model.Confirmed, model.High,
 			fmt.Sprintf("after a write was resent with the extra field %s = %s, the result page showed that value", field, want),
 			"The app trusts every field of a write, so an attacker can set fields such as a role that the form never offered.",
 			"Accept only the fields each write is meant to change, by an allow-list."), ""
+	case shows:
+		return nil, why + fmt.Sprintf(". Yet user A now has %s = %s, so check by hand whether it took effect", field, want)
+	case why == "" && changed(before, after, *r.Result):
+		return nil, fmt.Sprintf("the field %q changed to another value than the one sent, so it is not clear what the app did", field)
+	case why == "" && rest:
+		return nil, fmt.Sprintf("the extra field %q had no effect where it was added, but it was not tried inside the other objects of the body", field)
 	}
-	return nil, refused(answer)
+	return nil, why
 }
+
+// inside finds where an extra field belongs: in the object that a body wraps, such as
+// {"user": {...}}, or else in the body itself. rest reports objects further inside.
+func inside(body map[string]any) (at map[string]any, rest bool) {
+	at = body
+	if len(body) == 1 {
+		for _, v := range body {
+			if m, ok := v.(map[string]any); ok {
+				at = m
+			}
+		}
+	}
+	var holds func(any) bool
+	holds = func(v any) bool {
+		if list, ok := v.([]any); ok {
+			return slices.ContainsFunc(list, holds)
+		}
+		_, ok := v.(map[string]any)
+		return ok
+	}
+	return at, slices.ContainsFunc(slices.Collect(maps.Values(at)), holds)
+}
+
+// loginStep matches paths that only log someone in. A second factor is a step of its own.
+var loginStep = regexp.MustCompile(`(?i)(^|/)([a-z]+[-_.]?)?(log|sign)[-_]?[io]n(\.[a-z]+)?(/(password|credentials|submit|callback))?/?$|` +
+	`^(/api)?(/v\d+)?(/(auth|oauth2?|identity|users?|accounts?))?/(auth|authenticate|authentication|oauth2?|sso|sessions?|tokens?)/?$`)
 
 // skippedStep (A10) runs a flow's final step without the earlier ones, and confirms the
 // flaw only when the flow's result page shows it took effect. sent holds what sqrt
@@ -399,14 +555,15 @@ func skippedStep(ctx context.Context, send Send, ch Changes, f access.Flow, sent
 	}
 	var skipped []string
 	for _, s := range f.Steps[:len(f.Steps)-1] {
-		if ch.Login == nil || access.WithoutQuery(s.Path) != access.WithoutQuery(ch.Login.Path) {
-			skipped = append(skipped, s.Method+" "+access.WithoutQuery(s.Path))
+		path := access.WithoutQuery(s.Path)
+		if !loginStep.MatchString(path) && (ch.Login == nil || path != access.WithoutQuery(ch.Login.Path)) {
+			skipped = append(skipped, s.Method+" "+path)
 		}
 	}
 	if len(skipped) == 0 {
-		return nil, "sqrt logs in itself, so the flow needs another step before the last one"
+		return nil, "only a login comes before the last step, and user A is already logged in, so no step would be skipped. Add the step between them"
 	}
-	before, why := baseline(ctx, send, ch.AuthA, f.Result)
+	before, why := fresh(ctx, send, ch.AuthA, f.Result)
 	if why != "" {
 		return nil, why
 	}
@@ -415,35 +572,37 @@ func skippedStep(ctx context.Context, send Send, ch Changes, f access.Flow, sent
 			return nil, fmt.Sprintf("sqrt already sent %s in this run, so that step was not skipped. Reset the test data and use --only %q", s, flowName(f))
 		}
 	}
-	req := Request{Method: last.Method, Path: last.Path, Headers: map[string]string{}}
+	req := Request{Method: last.Method, Path: last.Path, Headers: map[string]string{},
+		Leaves: "the last step of the " + flowName(f) + " was sent, and may have taken effect"}
 	if len(last.Body) > 0 {
 		req.Body, req.Kind = []byte(last.Body), "application/json"
 	}
 	answer := send(ctx, withHeaders(req, ch.AuthA))
-	after := read(ctx, send, ch.AuthA, f.Result.Path)
-	if why := unreadable(after, f.Result); why != "" {
+	after := settle(ctx, send, ch.AuthA, f.Result, before, answer)
+	sure, why := judge(before, answer, after, f.Result, 402, 403, 409, 412, 428)
+	if sure == "" {
 		return nil, why
 	}
-	if changed(before, after, f.Result) {
-		return finding("A10", "skipped-step", "A required step can be skipped", model.Confirmed, model.High,
-			"the final step of the "+flowName(f)+" took effect though the earlier steps were skipped",
-			"A step that should come first can be skipped, so an action completes without its checks or payment.",
-			"Check on the server that the earlier steps happened before the final one is allowed."), ""
+	evidence := "the final step of the " + flowName(f) + " took effect though the earlier steps were skipped"
+	if sure != model.Confirmed {
+		evidence = "the app accepted the final step of the " + flowName(f) + " though the earlier steps were skipped, and the result page changed" + unsure
 	}
-	return nil, refused(answer, 402, 403, 409, 412, 428)
+	return finding("A10", "skipped-step", "A required step can be skipped", sure, model.High, evidence,
+		"A step that should come first can be skipped, so an action completes without its checks or payment.",
+		"Check on the server that the earlier steps happened before the final one is allowed."), ""
 }
 
 // forgedWebhook (H3) posts the webhook body with no signature, then with a wrong one,
-// and confirms the flaw only when the result page shows that one took effect.
+// and reports the flaw only when the result page shows that one took effect.
 func forgedWebhook(ctx context.Context, send Send, auth map[string]string, r access.Route) (*model.Finding, string) {
 	if r.Result == nil {
 		return nil, "a forged-webhook test needs a result page; add result to this route"
 	}
-	before, why := baseline(ctx, send, auth, *r.Result)
+	before, why := fresh(ctx, send, auth, *r.Result)
 	if why != "" {
 		return nil, why
 	}
-	req := Request{Method: "POST", Path: r.Webhook.Path, Headers: map[string]string{}}
+	req := Request{Method: "POST", Path: r.Webhook.Path, Headers: map[string]string{}, Leaves: "forged webhooks may have been processed"}
 	if len(r.Webhook.Body) > 0 {
 		req.Body, req.Kind = []byte(r.Webhook.Body), "application/json"
 	}
@@ -451,25 +610,32 @@ func forgedWebhook(ctx context.Context, send Send, auth map[string]string, r acc
 	if h := r.Webhook.SignatureHeader; h != "" {
 		try = append(try, withHeaders(req, map[string]string{h: "sqrt-invalid-signature"}))
 	}
-	open := ""
+	open, carried := "", "no signature"
 	for i, q := range try {
 		answer := send(ctx, q)
-		after := read(ctx, send, auth, r.Result.Path)
-		if why := unreadable(after, *r.Result); why != "" {
-			return nil, why
-		}
-		if changed(before, after, *r.Result) {
-			return finding("H3", "forged-webhook", "A webhook is accepted without a valid signature", model.Confirmed, model.High,
-				"a webhook took effect although it carried "+[]string{"no signature", "a wrong signature"}[i],
-				"Anyone can send a forged webhook, so an attacker can make the app act on events that never happened.",
-				"Verify every webhook's signature against a shared secret, and reject one that does not match."), ""
-		}
+		after := settle(ctx, send, auth, *r.Result, before, answer)
 		right := []int{401, 403}
 		if strings.Contains(strings.ToLower(bodyText(answer)), "signature") {
 			right = append(right, 400)
 		}
-		if why := refused(answer, right...); why != "" && open == "" {
-			open = why
+		sure, why := judge(before, answer, after, *r.Result, right...)
+		if sure != "" {
+			evidence := "a webhook took effect although it carried " + carried
+			if sure != model.Confirmed {
+				evidence = "the app accepted a webhook that carried " + carried + ", and the result page changed" + unsure
+			}
+			return finding("H3", "forged-webhook", "A webhook is accepted without a valid signature", sure, model.High, evidence,
+				"Anyone can send a forged webhook, so an attacker can make the app act on events that never happened.",
+				"Verify every webhook's signature against a shared secret, and reject one that does not match."), ""
+		}
+		if open = cmp.Or(open, why); unreadable(after, *r.Result) != "" || took(before, after, *r.Result) {
+			break // the next one could not be judged
+		}
+		before = after
+		if i == 0 {
+			if carried = "a wrong signature"; agreed(answer) { // the first may only have been slow
+				carried = "no signature or a wrong one"
+			}
 		}
 	}
 	return nil, open
@@ -577,7 +743,7 @@ func attempt(ctx context.Context, send Send, l access.LoginSteps, user, password
 		}
 	}
 	body, kind := l.Body(page.Body, user, password)
-	return send(ctx, Request{Method: "POST", Path: l.Path, Headers: h, Body: body, Kind: kind})
+	return send(ctx, Request{Method: "POST", Path: l.Path, Headers: h, Body: body, Kind: kind, Leaves: "user B may be locked out"})
 }
 
 // alike compares answers word by word. A word that is new in every answer, such as a

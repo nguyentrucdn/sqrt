@@ -15,7 +15,7 @@ import (
 	"sqrt/internal/model"
 )
 
-func init() { steadyGap = 0 } // the fakes do not follow the clock
+func init() { steadyGap, lateGap = 0, 0 } // the fakes do not follow the clock
 
 // try runs the change tests and also returns what was sent, as "METHOD /path".
 func try(ctx context.Context, ch Changes, handle func(Request) Reply) (found []model.Finding, not map[string]string, tested int, sent []string) {
@@ -141,7 +141,7 @@ func TestMassAssignmentNeedsItsOwnValue(t *testing.T) {
 	if len(found) != 0 {
 		t.Error("another value was taken for the one sent")
 	}
-	// One extra field in each request, and none after the proof.
+	// The normal body, then one extra field, and nothing after the proof.
 	for _, field := range []string{"role", "isAdmin", "is_admin", "admin"} {
 		var bodies []string
 		app := profile(map[string]any{"name": "Ann", field: "none"})
@@ -149,13 +149,13 @@ func TestMassAssignmentNeedsItsOwnValue(t *testing.T) {
 			if r.Method == "POST" {
 				var m map[string]any
 				json.Unmarshal(r.Body, &m)
-				if bodies = append(bodies, string(r.Body)); len(m) != 2 || m[field] == nil {
+				if bodies = append(bodies, string(r.Body)); len(m) != len(bodies) || (m[field] != nil) != (len(bodies) == 2) {
 					t.Errorf("%s: sent %s", field, r.Body)
 				}
 			}
 			return app(r)
 		})
-		if has(found, "A5") != model.Confirmed || tested != 1 || len(bodies) != 1 {
+		if has(found, "A5") != model.Confirmed || tested != 1 || len(bodies) != 2 {
 			t.Errorf("%s: %q, tested %d, sent %v", field, ids(found), tested, bodies)
 		}
 	}
@@ -195,9 +195,10 @@ func TestFlowsRunBeforeOtherChanges(t *testing.T) {
 			case "/cart":
 				cart = true
 			case "/pay":
-				if cart {
-					status = "paid"
+				if !cart {
+					return Reply{Status: 409, Body: []byte("the cart is empty")}
 				}
+				status = "paid"
 			}
 			return reply(`{"role":"user","status":"` + status + `"}`)
 		}
@@ -390,6 +391,9 @@ func TestOnlySelectsChangeTests(t *testing.T) {
 			if r.Path == "/login" {
 				return wrong(0, r)
 			}
+			if r.Path == "/hook" || r.Path == "/pay" { // a clear refusal is a verdict
+				return Reply{Status: 403}
+			}
 			return reply(`{"role":"user","status":"empty"}`)
 		})
 		attemptGap = old
@@ -430,7 +434,11 @@ func TestChangesNeverDelete(t *testing.T) {
 	r, hook, f := roleRoute(), roleRoute(), checkout
 	r.Method, hook.Method, hook.Webhook = "DELETE", "DELETE", &access.Webhook{Path: "/hook"}
 	f.Steps = []access.Step{{Method: "POST", Path: "/cart"}, {Method: "DELETE", Path: "/pay"}}
-	_, _, _, sent := try(context.Background(), Changes{Routes: []access.Route{r, hook}, Flows: []access.Flow{f}}, profile(map[string]any{"role": "user"}))
+	// Everything else is in order, so only the method keeps these from being sent.
+	_, not, _, sent := try(context.Background(), Changes{Routes: []access.Route{r, hook}, Flows: []access.Flow{f}}, func(Request) Reply { return reply(`{"role":"user","status":"open"}`) })
+	if !strings.Contains(not["flow checkout"], "must be a POST, PUT or PATCH") {
+		t.Errorf("the flow was not refused for its method: %v", not)
+	}
 	for _, s := range sent {
 		if strings.HasPrefix(s, "DELETE") {
 			t.Errorf("sent %s", s)
