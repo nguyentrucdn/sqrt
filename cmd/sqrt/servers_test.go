@@ -144,3 +144,28 @@ func TestAccessAsksOnceAboutThisComputer(t *testing.T) {
 		t.Errorf("changes need a yes each time: %d, %d requests", code, n)
 	}
 }
+
+func TestPlainConnectionWarning(t *testing.T) {
+	files := map[string]string{}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f, ok := files[r.URL.Path]; ok {
+			fmt.Fprint(w, f)
+			return
+		}
+		bills(w, r)
+	}))
+	defer s.Close()
+	address := strings.Replace(s.URL, "127.0.0.1", "staging.test", 1)
+	dir, settings := t.TempDir(), filepath.Join(t.TempDir(), "servers.json")
+	os.WriteFile(filepath.Join(dir, "sqrt-access.json"), []byte(`{"routes": []}`), 0o644)
+	p := guard.NewProof()
+	files[p.Path()] = p.Content()
+	b, _ := json.Marshal(serverSettings{Proofs: map[string]guard.Proof{address: p}})
+	os.WriteFile(settings, b, 0o600)
+	var o, e bytes.Buffer
+	a := app{sources: source.Default(), servers: settings, server: guard.ServerForTest(map[string]string{"staging.test": "127.0.0.1"}, nil)}
+	a.run(context.Background(), []string{"access", dir, "--url", address, "--confirm-test-server", "staging.test"}, &o, &e)
+	if !strings.Contains(e.String(), "others on the same network can read the test passwords") {
+		t.Errorf("%s", e.String())
+	}
+}

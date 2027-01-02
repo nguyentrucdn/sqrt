@@ -160,6 +160,11 @@ var csrf = regexp.MustCompile(`(?i)csrf|xsrf|forgery|authenticity.?token`)
 
 func fine(status int) bool { return status >= 200 && status < 300 }
 
+// trouble reports an answer that says how busy the app is, not what a user may see.
+func trouble(status int) bool {
+	return status == 429 || status == 502 || status == 503 || status == 504
+}
+
 // get returns the words of an answer, or nil if the app refused.
 func (t *test) get(ctx context.Context, s *session, path string) (words, guard.AppReply, error) {
 	r, err := t.send(ctx, s, "GET", path, "", nil)
@@ -255,8 +260,8 @@ func (t *test) working(ctx context.Context, s *session) bool {
 		if err != nil || mine == nil {
 			continue
 		}
-		theirs, _, err := t.get(ctx, t.anonymous, p)
-		if err == nil && (theirs == nil || len(mine.without(theirs)) > 0) {
+		theirs, r, err := t.get(ctx, t.anonymous, p)
+		if err == nil && r.Status < 500 && !trouble(r.Status) && (theirs == nil || len(mine.without(theirs)) > 0) {
 			s.page = p
 			return true
 		}
@@ -289,6 +294,9 @@ func (t *test) private(ctx context.Context, owner *session, path, id, none strin
 			r, err := t.send(ctx, s, "GET", p, "", nil)
 			if err != nil {
 				return x, err
+			}
+			if trouble(r.Status) || r.Status >= 500 && p == "/" {
+				return x, skip(fmt.Sprintf("the app answered with status %d, which proves nothing", r.Status))
 			}
 			empty = append(empty, read(r.Body))
 		}

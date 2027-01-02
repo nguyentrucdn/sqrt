@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -30,7 +31,15 @@ func (p Proof) Path() string { return "/.well-known/sqrt-" + p.File + ".txt" }
 // Content is what the file holds.
 func (p Proof) Content() string { return "sqrt-proof " + p.Secret }
 
-func (p Proof) complete() bool { return len(p.File) >= 12 && len(p.Secret) >= 32 }
+var (
+	proofFile   = regexp.MustCompile(`\A[a-z2-7]{12}\z`)
+	proofSecret = regexp.MustCompile(`\A[a-z2-7]{52}\z`)
+)
+
+// complete accepts only what NewProof makes, so that a path cannot lead elsewhere.
+func (p Proof) complete() bool {
+	return proofFile.MatchString(p.File) && proofSecret.MatchString(p.Secret)
+}
 
 const proofAge = 5 * time.Minute
 
@@ -60,4 +69,15 @@ func (c *AppClient) prove(ctx context.Context) error {
 	}
 	c.proved = time.Now()
 	return nil
+}
+
+// over reports whether too much time has passed. counted stands still while the
+// computer sleeps. clock does not, but can be changed.
+func over(counted, clock, limit time.Duration) bool {
+	return counted > limit || clock > limit || clock < -time.Minute
+}
+
+func olderThan(t time.Time, limit time.Duration) bool {
+	now := time.Now()
+	return over(now.Sub(t), now.Round(0).Sub(t.Round(0)), limit)
 }

@@ -2,6 +2,7 @@ package guard
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -45,6 +46,7 @@ type AppClient struct {
 	next    time.Time
 	sent    int
 	stopped error
+	full    error // the total was reached
 	health  health
 	remote  bool // needs a proof
 	proof   Proof
@@ -131,30 +133,36 @@ func server(ctx context.Context, address string, p Proof, n network) (*AppClient
 		return nil, ErrNoProof
 	}
 	// The name is never looked up again, so it cannot lead anywhere else later.
+	// Several computers can share it, so only the one that holds the proof is used.
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
-		var failed error
-		for _, ip := range ips {
-			c, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), u.Port()))
-			if err == nil {
-				return c, nil
-			}
+	var missing, failed error
+	for _, ip := range ips {
+		dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), u.Port()))
+		}
+		c := newApp(a, dial, &tls.Config{RootCAs: n.roots}, limits{every: 200 * time.Millisecond, atOnce: 2, total: 5000, length: 30 * time.Minute})
+		c.remote, c.proof = true, p
+		err := c.prove(ctx)
+		switch {
+		case err == nil:
+			return c, nil
+		case errors.Is(err, ErrNoProof):
+			missing = err
+		default:
 			failed = err
 		}
-		return nil, failed
 	}
-	c := newApp(a, dial, &tls.Config{RootCAs: n.roots}, limits{every: 200 * time.Millisecond, atOnce: 2, total: 5000, length: 30 * time.Minute})
-	c.remote, c.proof = true, p
-	if err := c.prove(ctx); errors.Is(err, ErrNoProof) {
-		return nil, err
-	} else if err != nil {
-		return nil, fmt.Errorf("%s could not be reached: %w", a.Name, err)
+	if missing != nil {
+		return nil, missing
 	}
-	return c, nil
+	return nil, fmt.Errorf("%s could not be reached: %w", a.Name, failed)
 }
 
 func newApp(a Address, dial func(context.Context, string, string) (net.Conn, error), t *tls.Config, l limits) *AppClient {
 	u, _ := url.Parse(a.URL)
+	if p := u.Port(); u.Scheme == "http" && p == "80" || u.Scheme == "https" && p == "443" {
+		u.Host = strings.TrimSuffix(u.Host, ":"+p) // as browsers do, because some sites compare it
+	}
 	return &AppClient{
 		base: u, plain: u.Scheme == "http" && !a.Local, limits: l, slots: make(chan struct{}, l.atOnce),
 		client: &http.Client{
@@ -192,6 +200,12 @@ func (c *AppClient) Send(ctx context.Context, method, path string, headers map[s
 	case <-ctx.Done():
 		return AppReply{}, ctx.Err()
 	}
+	c.mu.Lock()
+	err = c.ready(ctx) // things may have changed meanwhile
+	c.mu.Unlock()
+	if err != nil {
+		return AppReply{}, err
+	}
 	start := time.Now()
 	r, err := c.do(ctx, method, path, headers, body, max)
 	if ctx.Err() != nil { // says nothing about the app
@@ -214,7 +228,7 @@ func (c *AppClient) Send(ctx context.Context, method, path string, headers map[s
 func (c *AppClient) Stopped() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.stopped
+	return cmp.Or(c.stopped, c.full)
 }
 
 // turn checks that one more request may be sent, and says how long to wait for it.
@@ -224,23 +238,12 @@ func (c *AppClient) turn(ctx context.Context) (time.Duration, error) {
 	if c.start.IsZero() { // not before the user has answered any questions
 		c.start = time.Now()
 	}
-	if c.stopped == nil && c.remote && time.Since(c.proved) > proofAge {
-		if err := c.prove(ctx); err != nil {
-			if ctx.Err() != nil {
-				return 0, ctx.Err()
-			}
-			c.stopped = fmt.Errorf("%w: the proof of control could not be checked again: %w", ErrStopped, err)
-		}
+	if err := c.ready(ctx); err != nil {
+		return 0, err
 	}
-	switch {
-	case c.stopped != nil:
-	case c.sent >= c.limits.total:
-		c.stopped = fmt.Errorf("%w after %d requests, the limit for one run", ErrStopped, c.limits.total)
-	case time.Since(c.start) > c.limits.length:
-		c.stopped = fmt.Errorf("%w after %v, the limit for one run", ErrStopped, c.limits.length)
-	}
-	if c.stopped != nil {
-		return 0, c.stopped
+	if c.sent >= c.limits.total { // those already counted may still go out
+		c.full = fmt.Errorf("%w: reached %d requests, the limit for one run", ErrStopped, c.limits.total)
+		return 0, c.full
 	}
 	c.sent++
 	now := time.Now()
@@ -252,8 +255,26 @@ func (c *AppClient) turn(ctx context.Context) (time.Duration, error) {
 	return at.Sub(now), nil
 }
 
+// ready checks the time and the proof. The caller holds the lock.
+func (c *AppClient) ready(ctx context.Context) error {
+	if c.stopped == nil && olderThan(c.start, c.limits.length) {
+		c.stopped = fmt.Errorf("%w: reached %v, the limit for one run", ErrStopped, c.limits.length)
+	}
+	if c.stopped == nil && c.remote && olderThan(c.proved, proofAge) {
+		c.client.CloseIdleConnections() // the network may have changed
+		if err := c.prove(ctx); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			c.stopped = fmt.Errorf("%w: the proof of control could not be checked again: %w", ErrStopped, err)
+		}
+	}
+	return c.stopped
+}
+
 func goodPath(path string) bool {
-	return strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") && !strings.ContainsAny(path, "\\\r\n\x00")
+	u, err := url.Parse(path)
+	return err == nil && u.Host == "" && u.Scheme == "" && strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") && !strings.ContainsAny(path, "\\\r\n\x00")
 }
 
 func (c *AppClient) do(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
@@ -309,14 +330,16 @@ type health struct {
 
 // add takes one answer. It says whether to slow down, and why to stop, if so.
 func (h *health) add(route string, status int, took time.Duration, failed bool) (slower bool, trouble string) {
-	if failed {
-		if h.failed++; h.failed >= maxFailed {
-			return false, fmt.Sprintf("the app did not answer %d times in a row", maxFailed)
-		}
-		return false, ""
+	if h.failed++; !failed {
+		h.failed = 0
 	}
-	h.failed = 0
-	if h.recent = append(h.recent, took); len(h.recent) == sample+1 {
+	if h.failed >= maxFailed {
+		return false, fmt.Sprintf("the app did not answer %d times in a row", maxFailed)
+	}
+	if !failed || took > quickest { // a quick refusal does not mean that the app is fast
+		h.recent = append(h.recent, took)
+	}
+	if len(h.recent) > sample {
 		h.recent = h.recent[1:]
 	}
 	if len(h.recent) == sample {
@@ -336,8 +359,10 @@ func (h *health) add(route string, status int, took time.Duration, failed bool) 
 	if h.seen == nil {
 		h.seen = map[string]bool{}
 	}
-	h.seen[route] = worked || status < 500
-	if h.broken = append(h.broken, status >= 500 && (worked || !known)); len(h.broken) > lastSeen {
+	if !failed {
+		h.seen[route] = worked || status < 500
+	}
+	if h.broken = append(h.broken, failed || status >= 500 && (worked || !known)); len(h.broken) > lastSeen {
 		h.broken = h.broken[1:]
 	}
 	n := 0
@@ -347,7 +372,7 @@ func (h *health) add(route string, status int, took time.Duration, failed bool) 
 		}
 	}
 	if n > maxBroken {
-		trouble = fmt.Sprintf("the app gave %d new server errors in its last %d answers", n, len(h.broken))
+		trouble = fmt.Sprintf("the app failed in %d of its last %d answers", n, len(h.broken))
 	}
 	return slower, trouble
 }

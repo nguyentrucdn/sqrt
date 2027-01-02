@@ -311,7 +311,45 @@ func TestStopsWhenTheAppBreaks(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	}, append([]access.Route{me}, many...)...)
-	if !strings.Contains(out.text(), "stopped before all routes were tested: the app gave") || len(hits) > 70 || len(out.findings) == 0 {
+	if !strings.Contains(out.text(), "stopped before all routes were tested: the app failed") || len(hits) > 70 || len(out.findings) == 0 {
 		t.Errorf("%d requests, %s", len(hits), out.text())
+	}
+}
+
+// Error pages from a short outage must not be used for comparison.
+func TestShortOutageIsNotALeak(t *testing.T) {
+	for _, status := range []int{429, 500, 503} {
+		n := 0
+		out, _ := serve(t, Options{}, func(w http.ResponseWriter, r *http.Request, user string) {
+			if n++; n > 2 && n <= 6 {
+				w.WriteHeader(status)
+				return
+			}
+			fmt.Fprint(w, "<html><body>Welcome to the shop, please wait while it loads</body></html>") // for everyone, at every address
+		}, me)
+		if len(out.findings) != 0 {
+			t.Errorf("%d: %s", status, out.ids())
+		}
+	}
+}
+
+// Nor may they show that a user is logged in.
+func TestOutageDoesNotProveALogin(t *testing.T) {
+	n := 0
+	out, _ := serve(t, Options{}, func(w http.ResponseWriter, r *http.Request, user string) {
+		n++
+		switch {
+		case r.URL.Path == "/orders/17" && user == "ann":
+			fmt.Fprint(w, `{"id": 17, "what": "teapot"}`)
+		case r.URL.Path == "/orders/17":
+			w.WriteHeader(403)
+		case user == "": // strangers are turned away only by a rate limit
+			w.WriteHeader(429)
+		default:
+			fmt.Fprint(w, "Welcome to the shop")
+		}
+	}, order, me)
+	if strings.Contains(out.text(), "tested 2 of") || strings.Contains(out.text(), "tested 1 of") {
+		t.Errorf("%s", out.text())
 	}
 }
