@@ -16,8 +16,6 @@ import (
 	"sqrt/internal/model"
 )
 
-func init() { pause = 0 }
-
 type sink struct {
 	findings []model.Finding
 	coverage []model.Coverage
@@ -144,7 +142,7 @@ func run(t *testing.T, o Options, routes ...access.Route) (*sink, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o.Client = c
+	o.Client = guard.QuickForTest(c)
 	o.Map.Routes = routes
 	if o.A.empty() {
 		o.A, o.B = Account{Token: "alice"}, Account{Token: "bob"}
@@ -238,6 +236,7 @@ func TestLogins(t *testing.T) {
 	s := httptest.NewServer(shop(&hits))
 	defer s.Close()
 	c, _ := guard.Local(s.URL)
+	guard.QuickForTest(c)
 	for name, o := range map[string]Options{
 		"wrong password": {Map: access.Map{Login: form}, A: a, B: Account{User: "bob", Password: "pw-wrong"}},
 		"no login steps": {A: a, B: b},

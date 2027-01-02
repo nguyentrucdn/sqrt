@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"sqrt/internal/access"
 	"sqrt/internal/guard"
@@ -30,23 +29,11 @@ type session struct {
 	proven  bool   // page was looked for
 }
 
-const (
-	maxBody     = 10 << 20
-	maxRequests = 2000
-)
+const maxBody = 5 << 20
 
-var pause = 50 * time.Millisecond // between requests
-
-// send makes a request that the plan allows and writes it to the log.
-func (t *test) send(ctx context.Context, s *session, method, path, kind string, body []byte) (guard.LocalReply, error) {
-	if t.sent++; t.sent > maxRequests {
-		return guard.LocalReply{}, errors.New("stopped after too many requests")
-	}
-	select {
-	case <-ctx.Done():
-		return guard.LocalReply{}, errors.New("stopped")
-	case <-time.After(pause):
-	}
+// send makes a request that the plan allows and writes it to the log. The client
+// keeps the limits on speed and number.
+func (t *test) send(ctx context.Context, s *session, method, path, kind string, body []byte) (guard.AppReply, error) {
 	h := map[string]string{"Accept": "application/json, text/html;q=0.9, */*;q=0.5"}
 	if kind != "" {
 		h["Content-Type"] = kind
@@ -65,6 +52,10 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 	if ctx.Err() != nil {
 		err = errors.New("stopped")
 	}
+	if errors.Is(err, guard.ErrStopped) { // it was never sent
+		return r, err
+	}
+	t.sent++
 	if err != nil {
 		t.log(fmt.Sprintf("%-6s %s %s: no answer", s.who, method, path))
 		return r, err

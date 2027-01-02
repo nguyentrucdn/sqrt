@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,20 +55,7 @@ func (a app) loadAI() (s aiSettings, ok bool, err error) {
 	return s, true, nil
 }
 
-func (a app) saveAI(s aiSettings) error {
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(a.aiFile), 0o700); err != nil {
-		return err
-	}
-	tmp := a.aiFile + ".new"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, a.aiFile)
-}
+func (a app) saveAI(s aiSettings) error { return saveSettings(a.aiFile, s) }
 
 // stays reports whether code sent to this service stays on this computer. Ollama
 // passes models with "cloud" in their name on to its own servers.
@@ -182,18 +168,32 @@ With AI review on:
 
 // ask waits for an answer. Only "yes" or "y" counts.
 func (a app) ask(ctx context.Context, w io.Writer, question string) (bool, error) {
+	s, err := a.line(ctx, w, question)
+	return s == "yes" || s == "y", err
+}
+
+// line waits for one line, and returns it in lower case. It reads no further, so
+// that another question can follow.
+func (a app) line(ctx context.Context, w io.Writer, question string) (string, error) {
 	fmt.Fprint(w, question)
 	answer := make(chan string, 1)
 	go func() {
-		line, _ := bufio.NewReader(io.LimitReader(a.stdin, 1000)).ReadString('\n')
-		answer <- line
+		var line []byte
+		for b := make([]byte, 1); len(line) < 1000; {
+			n, err := a.stdin.Read(b)
+			if n == 1 && b[0] != '\n' {
+				line = append(line, b[0])
+			} else if n == 1 || err != nil {
+				break
+			}
+		}
+		answer <- string(line)
 	}()
 	select {
 	case <-ctx.Done():
-		return false, errors.New("stopped")
+		return "", errors.New("stopped")
 	case s := <-answer:
-		s = strings.ToLower(strings.TrimSpace(s))
-		return s == "yes" || s == "y", nil
+		return strings.ToLower(strings.TrimSpace(s)), nil
 	}
 }
 

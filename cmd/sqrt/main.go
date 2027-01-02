@@ -64,8 +64,11 @@ Options:
   --ai on|off              use or skip AI review (default: on once set up, after asking)
   --ai-tokens N            limit for AI review in one scan (default: 300000)
 
-Access test (your own app, running on this computer):
-  --url URL                its address, such as http://localhost:3000. Without it, only the map is made
+Access test (your own app, on this computer or on a test server you control):
+  --url URL                its address, such as http://localhost:3000. Without it, only the map is made.
+                           For a server, sqrt first asks you to put a small proof file on it
+  --confirm-test-server NAME
+                           for scripts: says that the app at this name, such as localhost, holds only test data
   --refresh                look for new routes and add them to sqrt-access.json
   --allow-writes           also test changes. Use a test database
 
@@ -108,6 +111,8 @@ type app struct {
 	stdin   io.Reader
 	talks   bool   // a person can answer questions
 	aiFile  string // AI settings; empty for none
+	servers string // file with proofs and answers about the apps under test
+	server  func(context.Context, string, guard.Proof) (*guard.AppClient, error)
 	data    deps.Data
 	offline func() map[string]core.Check // checks that replace those which need the internet
 }
@@ -152,6 +157,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		stdin:   os.Stdin,
 		talks:   isTerminal(os.Stdin) && isTerminal(os.Stderr),
 		aiFile:  filepath.Join(conf, "sqrt", "ai.json"),
+		servers: filepath.Join(conf, "sqrt", "servers.json"),
+		server:  guard.Server,
 		data:    data,
 		offline: func() map[string]core.Check {
 			local := m
@@ -202,7 +209,7 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 type options struct {
-	target, mode, failOn, format, output, ai, url string
+	target, mode, failOn, format, output, ai, url, confirm string
 
 	refresh, writes bool
 	offline         bool
@@ -218,6 +225,7 @@ func parse(command string, args []string) (options, error) {
 	fs.SetOutput(io.Discard)
 	if command == "access" {
 		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.confirm, "confirm-test-server", "", "")
 		fs.BoolVar(&o.refresh, "refresh", false, "")
 		fs.BoolVar(&o.writes, "allow-writes", false, "")
 	} else {

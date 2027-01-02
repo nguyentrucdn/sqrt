@@ -26,6 +26,7 @@ func serve(t *testing.T, o Options, app func(w http.ResponseWriter, r *http.Requ
 	}))
 	defer s.Close()
 	o.Client, _ = guard.Local(s.URL)
+	guard.QuickForTest(o.Client)
 	o.Map.Confirmed, o.Map.Routes = true, routes
 	if o.A.empty() {
 		o.A, o.B = Account{Token: "ann"}, Account{Token: "ben"}
@@ -269,6 +270,7 @@ func TestStoppingKeepsWhatWasProven(t *testing.T) {
 	}))
 	defer s.Close()
 	c, _ := guard.Local(s.URL)
+	guard.QuickForTest(c)
 	out := &sink{}
 	slow := access.Route{Method: "GET", Path: "/slow/{id}", Who: access.Owner, Example: "/slow/1"}
 	err := Run(ctx, Options{Client: c, Map: access.Map{Routes: []access.Route{order, slow, me}}, A: Account{Token: "a"}, B: Account{Token: "b"}}, out)
@@ -289,4 +291,27 @@ func TestStrangePagesAreQuick(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 	_ = model.Low
+}
+
+// A server that fails half way must not look like one that refused.
+func TestStopsWhenTheAppBreaks(t *testing.T) {
+	n := 0
+	var many []access.Route
+	for i := range 30 {
+		many = append(many, access.Route{Method: "GET", Path: fmt.Sprintf("/orders%d/{id}", i), Who: access.Owner, Example: fmt.Sprintf("/orders%d/17", i)})
+	}
+	out, hits := serve(t, Options{}, func(w http.ResponseWriter, r *http.Request, user string) {
+		if n++; n > 25 {
+			w.WriteHeader(503)
+		} else if user == "" {
+			w.WriteHeader(401)
+		} else if strings.HasSuffix(r.URL.Path, "/17") || r.URL.Path == "/me" {
+			fmt.Fprint(w, `{"id": 17, "what": "teapot"}`)
+		} else {
+			w.WriteHeader(404)
+		}
+	}, append([]access.Route{me}, many...)...)
+	if !strings.Contains(out.text(), "stopped before all routes were tested: the app gave") || len(hits) > 70 || len(out.findings) == 0 {
+		t.Errorf("%d requests, %s", len(hits), out.text())
+	}
 }

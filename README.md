@@ -80,7 +80,7 @@ Fixed rules cannot understand what an app is for. An AI can, but it makes mistak
 
 ## Can one user see another user's data?
 
-This is one of the most common serious mistakes in web apps, and only a running app can prove it. Start your app on your own computer with two ordinary test users, each with some data of their own. Then:
+This is one of the most common serious mistakes in web apps, and only a running app can prove it. Start your app on your own computer, or use a test server that you control, with two ordinary test users, each with some data of their own. Then:
 
 ```
 export SQRT_A_TOKEN=...  SQRT_B_TOKEN=...      # or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD
@@ -89,7 +89,11 @@ export SQRT_A_TOKEN=...  SQRT_B_TOKEN=...      # or SQRT_A_COOKIE, or SQRT_A_USE
 
 The first run writes `sqrt-access.json`: the routes it found and a guess of who may use each one. Correct it, set `confirmed` to `true`, and run again. It then opens user A's items as user B and as a stranger, and compares what comes back.
 
-- It only talks to apps on this computer and follows no redirects.
+- It sends requests only to the address you give, and follows no redirects. It stops if the app starts to fail, and then reports **INCOMPLETE**.
+- For an app on this computer, it asks once whether the app uses only test data. It sends at most 20 requests a second.
+- **For a test server**, such as `--url https://staging.example.com`, the first run sends nothing. It tells you which small file to put on the server, to prove that you control it. After that you type the server's name for each run. It sends at most 5 requests a second and 5,000 in total, and checks the proof again every 5 minutes. A server on the internet needs https with a valid certificate.
+- The proof shows that you control the server, not that your hosting company allows testing, or that the server holds no real customers. Check both.
+- In scripts, add `--confirm-test-server NAME`, with the name from the address, such as `localhost`. Version 0.1.0 did not need this.
 - It only opens pages, and skips addresses that name an action, such as `/logout` or `/deleteAccount`. An app can still change data when a page is opened, so **use a test database**. With `--allow-writes` it also tries changes that you wrote in the map. It never sends a delete request.
 - A refusal counts only if it can show that the user is really logged in. Otherwise the route is listed as not tested.
 - Routes are found for Express, NestJS, Next.js (API routes, not pages), Flask, FastAPI, Django, Spring, Rails, Laravel, ASP.NET and Go, and from OpenAPI files. This reads the code as text, so unusual styles are missed. It names the places it noticed but could not follow. **Check the list against your own app.** For anything else, set up AI review or add routes by hand.

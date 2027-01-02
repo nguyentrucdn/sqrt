@@ -17,6 +17,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
 | [plans/milestone-6-paths-and-reports.md](plans/milestone-6-paths-and-reports.md) | The sixth milestone |
 | [plans/milestone-7-accuracy-and-release.md](plans/milestone-7-accuracy-and-release.md) | The seventh milestone |
+| [plans/release-2-m1-test-servers.md](plans/release-2-m1-test-servers.md) | Release 2, first milestone: test servers |
 
 **Research behind the design**
 
