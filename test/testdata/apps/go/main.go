@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -67,5 +69,74 @@ func main() {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"revenue": 93500, "customers": "ann, ben"})
 	})
+	// --- Injection demonstrations, vulnerable only when VULNERABLE=1. ---
+	base := filepath.Join(os.TempDir(), "sqrtshop")
+	os.MkdirAll(base, 0o755)
+	os.WriteFile(filepath.Join(base, "notes.txt"), []byte("just a note"), 0o644)
+
+	// B1: a search whose term is read as a condition when vulnerable.
+	http.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		rows := 0
+		if bad {
+			// As if the term were concatenated into SQL with AND: an always-true
+			// condition keeps the normal result, an always-false one removes it.
+			if strings.Contains(q, "'1'='2") || strings.Contains(q, "1=2") {
+				rows = 0
+			} else {
+				rows = 1
+			}
+		} else if q == "tea" { // a fixed query treats the whole term literally
+			rows = 1
+		}
+		w.Write([]byte(strings.Repeat("<li>a matching result row</li>", rows) + "<p>done</p>"))
+	})
+
+	// B4: a message reflected into the page.
+	http.HandleFunc("GET /page", func(w http.ResponseWriter, r *http.Request) {
+		msg := r.URL.Query().Get("html")
+		if !bad {
+			msg = strings.NewReplacer("<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(msg)
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte("<html><body><div>" + msg + "</div></body></html>"))
+	})
+
+	// B6: a file chosen by name.
+	http.HandleFunc("GET /file", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		if !bad && name != "notes.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		b, err := os.ReadFile(filepath.Join(base, name))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(b)
+	})
+
+	// B12: a redirect target taken from the request.
+	http.HandleFunc("GET /go", func(w http.ResponseWriter, r *http.Request) {
+		next := r.URL.Query().Get("next")
+		if !bad && (!strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//")) {
+			next = "/home"
+		}
+		http.Redirect(w, r, next, http.StatusFound)
+	})
+
+	// B7: the server fetches a URL from the request.
+	http.HandleFunc("GET /fetch", func(w http.ResponseWriter, r *http.Request) {
+		u := r.URL.Query().Get("url")
+		if bad {
+			if resp, err := http.Get(u); err == nil {
+				io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
+		}
+		w.Write([]byte("ok"))
+	})
+
 	http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil)
 }

@@ -31,13 +31,9 @@ type session struct {
 
 const maxBody = 5 << 20
 
-// send makes a request that the plan allows and writes it to the log. The client
-// keeps the limits on speed and number.
-func (t *test) send(ctx context.Context, s *session, method, path, kind string, body []byte) (guard.AppReply, error) {
-	h := map[string]string{"Accept": "application/json, text/html;q=0.9, */*;q=0.5"}
-	if kind != "" {
-		h["Content-Type"] = kind
-	}
+// authHeaders returns the Authorization and Cookie headers for this session.
+func (s *session) authHeaders() map[string]string {
+	h := map[string]string{}
 	if s.token != "" {
 		h["Authorization"] = s.token
 	}
@@ -47,6 +43,31 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 	}
 	if len(cookies) > 0 {
 		h["Cookie"] = strings.Join(cookies, "; ")
+	}
+	return h
+}
+
+// Login logs in an account and returns the headers that mark a request as that user,
+// for other packages that send their own requests through the same client.
+func Login(ctx context.Context, c *guard.AppClient, a Account, l *access.LoginSteps) (map[string]string, error) {
+	if a.empty() {
+		return map[string]string{}, nil // test public routes without an account
+	}
+	t := &test{client: c, log: func(string) {}}
+	s, err := t.login(ctx, "A", a, l)
+	if err != nil {
+		return nil, err
+	}
+	return s.authHeaders(), nil
+}
+
+// send makes a request that the plan allows and writes it to the log. The client
+// keeps the limits on speed and number.
+func (t *test) send(ctx context.Context, s *session, method, path, kind string, body []byte) (guard.AppReply, error) {
+	h := s.authHeaders()
+	h["Accept"] = "application/json, text/html;q=0.9, */*;q=0.5"
+	if kind != "" {
+		h["Content-Type"] = kind
 	}
 	r, err := t.client.Send(ctx, method, path, h, body, maxBody)
 	if ctx.Err() != nil {

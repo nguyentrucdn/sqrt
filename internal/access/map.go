@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -37,11 +38,96 @@ type Route struct {
 	List    string          `json:"list,omitempty"`
 	Example string          `json:"example,omitempty"`
 	Body    json.RawMessage `json:"body,omitempty"` // sent only with --allow-writes
-	Checks  []string        `json:"checks_found,omitempty"`
-	File    string          `json:"file,omitempty"`
-	Line    int             `json:"line,omitempty"`
-	FoundBy string          `json:"found_by,omitempty"`
+	// Inputs the app reads. place is query, path, header, cookie, form or json.
+	Inputs []Input `json:"inputs,omitempty"`
+	// ReadsOnly allows a form or JSON body to be tested: the route does not change data.
+	ReadsOnly bool     `json:"reads_only,omitempty"`
+	Checks    []string `json:"checks_found,omitempty"`
+	File      string   `json:"file,omitempty"`
+	Line      int      `json:"line,omitempty"`
+	FoundBy   string   `json:"found_by,omitempty"`
 }
+
+// An Input is one thing the app reads from a request.
+type Input struct {
+	Name    string `json:"name"`
+	Place   string `json:"place"` // query, path, header, cookie, form or json
+	Example string `json:"example,omitempty"`
+}
+
+// inPlaces lists where an input may sit.
+var inPlaces = []string{"query", "path", "header", "cookie", "form", "json"}
+
+// readPlaces are the ones a read-only run may use without a body.
+var readPlaces = map[string]bool{"query": true, "path": true, "header": true, "cookie": true}
+
+// allInputs lists the inputs written in the map plus those read from the path and the example.
+func (r Route) allInputs() []Input {
+	seen := map[string]bool{}
+	var out []Input
+	add := func(in Input) {
+		key := in.Place + " " + in.Name
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, in)
+		}
+	}
+	for _, in := range r.Inputs {
+		add(in)
+	}
+	for _, m := range parameter.FindAllStringSubmatch(r.Path, -1) {
+		add(Input{Name: strings.Trim(m[0], "{}"), Place: "path"})
+	}
+	if _, q, ok := strings.Cut(r.Example, "?"); ok {
+		if vals, err := url.ParseQuery(q); err == nil {
+			for name, v := range vals {
+				add(Input{Name: name, Place: "query", Example: v[0]})
+			}
+		}
+	}
+	return out
+}
+
+// readInputs lists the inputs a read-only run may test. A form or JSON body is
+// included only when the route is marked reads_only.
+func (r Route) readInputs() []Input {
+	var out []Input
+	for _, in := range r.allInputs() {
+		if readPlaces[in.Place] || r.ReadsOnly {
+			out = append(out, in)
+		}
+	}
+	return out
+}
+
+// Concrete returns a path that can be requested and the value of each path input.
+// ok is false when the path has parameters but no example to fill them.
+func (r Route) Concrete() (path string, values map[string]string, ok bool) {
+	values = map[string]string{}
+	if !parameter.MatchString(r.Path) {
+		return r.Path, values, true
+	}
+	if r.Example == "" {
+		return "", nil, false
+	}
+	tmpl := strings.Split(r.Path, "/")
+	exClean, _, _ := strings.Cut(r.Example, "?")
+	ex := strings.Split(exClean, "/")
+	if len(tmpl) != len(ex) {
+		return r.Example, values, true // shapes differ; still usable, names unknown
+	}
+	for i, seg := range tmpl {
+		if m := parameter.FindStringSubmatch(seg); m != nil && seg == m[0] {
+			if v, err := url.PathUnescape(ex[i]); err == nil {
+				values[strings.Trim(seg, "{}")] = v
+			}
+		}
+	}
+	return r.Example, values, true
+}
+
+// ReadInputsExported lists the inputs a read-only run may test.
+func (r Route) ReadInputs() []Input { return r.readInputs() }
 
 // Key identifies a route, whatever its parameters are called.
 func (r Route) Key() string { return r.Method + " " + parameter.ReplaceAllString(r.Path, "{}") }
@@ -68,6 +154,7 @@ var help = []string{
 	"For owner, set list to a page where users see their own items, or example to the full path of one item of user A.",
 	"Add routes that are missing. Then set confirmed to true, so that proven leaks are reported as CONFIRMED.",
 	"Optional login: {\"path\": \"/login\", \"format\": \"json\", \"fields\": {\"email\": \"{user}\", \"password\": \"{password}\"}, \"token\": \"name of the token in the answer, if any\"}.",
+	"Optional inputs: [{\"name\": \"q\", \"place\": \"query\"}]. place is query, path, header, cookie, form or json. reads_only: true lets a form or JSON body be tested on a route that does not change data.",
 	"Never write passwords or tokens in this file.",
 }
 
@@ -112,6 +199,14 @@ func (m Map) Check() error {
 		}
 		if parameter.MatchString(r.List) || parameter.MatchString(r.Example) {
 			return fmt.Errorf("%s %s: list and example must be real paths, without {names}", r.Method, r.Path)
+		}
+		for _, in := range r.Inputs {
+			if in.Name == "" || strings.ContainsFunc(in.Name, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
+				return fmt.Errorf("%s %s: an input needs a name without spaces", r.Method, r.Path)
+			}
+			if !slices.Contains(inPlaces, in.Place) {
+				return fmt.Errorf("%s %s: input %q has place %q, not one of %s", r.Method, r.Path, in.Name, in.Place, strings.Join(inPlaces, ", "))
+			}
 		}
 	}
 	return nil

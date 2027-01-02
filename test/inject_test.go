@@ -1,0 +1,103 @@
+//go:build apps
+
+package test
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"sqrt/internal/access"
+	"sqrt/internal/attack"
+	"sqrt/internal/guard"
+	"sqrt/internal/model"
+)
+
+// startGo builds and starts the Go sample shop, returning its address.
+func startGo(t *testing.T, vulnerable string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "shop")
+	if out, err := exec.Command("go", "build", "-o", bin, "./testdata/apps/go/main.go").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	address := l.Addr().String()
+	l.Close()
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "PORT="+port, "VULNERABLE="+vulnerable)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if c, err := net.Dial("tcp", address); err == nil {
+			c.Close()
+			return address
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the app did not start")
+	return ""
+}
+
+func hasClass(found []model.Finding, class string) bool {
+	for _, f := range found {
+		if f.Class == class {
+			return true
+		}
+	}
+	return false
+}
+
+// TestInjectionOnRealApp proves each injection probe against the running Go sample.
+func TestInjectionOnRealApp(t *testing.T) {
+	cases := []struct {
+		class, path string
+		in          access.Input
+		value       string
+	}{
+		{"B1", "/search?q=tea", access.Input{Name: "q", Place: "query"}, "tea"},
+		{"B4", "/page?html=hi", access.Input{Name: "html", Place: "query"}, "hi"},
+		{"B6", "/file?name=notes.txt", access.Input{Name: "name", Place: "query"}, "notes.txt"},
+		{"B12", "/go?next=/home", access.Input{Name: "next", Place: "query"}, "/home"},
+		{"B7", "/fetch?url=http://example.invalid/", access.Input{Name: "url", Place: "query"}, ""},
+	}
+	for _, vulnerable := range []string{"1", "0"} {
+		address := startGo(t, vulnerable)
+		client, err := guard.Local("http://" + address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.QuickForTest(client)
+		ctx := context.Background()
+		listener, err := guard.Listen(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		send := func(ctx context.Context, r attack.Request) attack.Reply {
+			start := time.Now()
+			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
+			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: time.Since(start), Err: err}
+		}
+		for _, c := range cases {
+			t.Run(c.class+" vulnerable="+vulnerable, func(t *testing.T) {
+				base := attack.Request{Method: "GET", Path: c.path, Headers: map[string]string{}}
+				found, _ := attack.Run(ctx, send, attack.Spot{Base: base, In: c.in, Value: c.value}, listener)
+				got := hasClass(found, c.class)
+				if want := vulnerable == "1"; got != want {
+					t.Errorf("%s vulnerable=%s: found=%v, want %v (%+v)", c.class, vulnerable, got, want, found)
+				}
+			})
+		}
+	}
+}
