@@ -64,14 +64,15 @@ footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line);
 <dt>Found</dt><dd>{{if .AI}}<code>{{clean .First.Evidence}}</code>{{else}}{{clean .First.Evidence}}{{end}}</dd>
 <dt>{{if .AI}}AI's reason{{else}}Why{{end}}</dt><dd>{{clean .First.Why}}</dd>
 <dt>{{if .AI}}AI's advice{{else}}Fix{{end}}</dt><dd>{{clean .First.Fix}}</dd>
+{{if .First.Repeat}}<dt>Repeat</dt><dd><code>{{clean .First.Repeat}}</code></dd>{{end}}
 </dl>
-{{if gt (len .Shown) 1}}<details><summary>{{len .Shown}} places{{if .Hidden}}, and {{.Hidden}} more{{end}}</summary><ul class="plain">{{range .Shown}}<li><code>{{where .Location}}</code> {{clean .Evidence}}</li>{{end}}</ul></details>{{end}}
+{{if gt (len .Shown) 1}}<details><summary>{{len .Shown}} places{{if .Hidden}}, and {{.Hidden}} more{{end}}</summary><ul class="plain">{{range .Shown}}<li><code>{{where .Location}}</code> {{clean .Evidence}}{{if .Repeat}}<br><code>{{clean .Repeat}}</code>{{end}}</li>{{end}}</ul></details>{{end}}
 </article>
 {{end}}{{if .MoreGroups}}<p>{{.MoreGroups}} more kinds of findings are left out here. The JSON report has all of them.</p>{{end}}</section>
 {{end}}
 <section>
 <h2>What was not checked</h2>
-<ul class="plain">{{range .Problems}}<li>{{if .Required}}<strong>Needed for a full result:</strong> {{end}}{{clean .Part}}: {{clean .Detail}}</li>{{end}}<li>{{.Limits}}</li></ul>
+<ul class="plain">{{range .Problems}}<li>{{if .Required}}<strong>Needed for a full result:</strong> {{end}}{{clean .Part}}: {{if .Where}}{{clean .Where}}: {{end}}{{clean .Detail}}</li>{{end}}<li>{{.Limits}}</li></ul>
 </section>
 {{if .Notes}}<details><summary>Notes on what was checked</summary><ul class="plain">{{range .Notes}}<li>{{clean .Part}}: {{clean .Detail}}</li>{{end}}</ul></details>{{end}}
 <footer>

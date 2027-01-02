@@ -70,6 +70,9 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 			why, fix = "AI's reason", "AI's advice"
 		}
 		text := fmt.Sprintf("%s\nFound: %s\n%s: %s\n%s: %s", f.Title, f.Evidence, why, f.Why, fix, f.Fix)
+		if f.Repeat != "" {
+			text += "\nRepeat: " + f.Repeat
+		}
 		where := object{"artifactLocation": object{"uri": uri(f.Location.File)}}
 		if f.Location.Line > 0 {
 			where["region"] = object{"startLine": f.Location.Line}
@@ -95,7 +98,12 @@ func SARIF(w io.Writer, r model.ScanResult) error {
 		if c.Part == model.Withdrawn {
 			about = ""
 		}
-		notes = append(notes, object{"level": level, "message": object{"text": plain(short(about + c.Part + ": " + c.Detail))}})
+		if c.Where != "" {
+			about += c.Part + ": " + c.Where
+		} else {
+			about += c.Part
+		}
+		notes = append(notes, object{"level": level, "message": object{"text": plain(short(about + ": " + c.Detail))}})
 	}
 	if n := len(r.Findings) - len(results); n > 0 {
 		notes = append(notes, object{"level": "warning", "message": object{"text": fmt.Sprintf("%d less important findings are left out of this file", n)}})

@@ -139,7 +139,7 @@ func (t *test) stop(ctx context.Context) bool {
 }
 
 func (t *test) note(r access.Route, why string) {
-	t.out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: r.Name() + ": " + why})
+	t.out.AddCoverage(model.Coverage{Part: model.NotTested, Status: model.Skipped, Where: r.Name(), Detail: why})
 }
 
 func (t *test) route(ctx context.Context, r access.Route) error {
