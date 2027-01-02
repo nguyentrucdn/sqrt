@@ -163,19 +163,19 @@ func run(ctx context.Context, checks []check, send guard.SendFunc, e runner) ([]
 type result struct {
 	matches map[string]string // the path that matched
 	missing map[string]string // why a check without a match has no result
-	denied  map[string]bool   // checks with a path that got 401 or 403
+	denied  map[string]bool   // checks with a path that got 401, 403 or a redirect
 	open    bool              // whether any path got another answer that counts
 }
 
-// onlyDenied marks checks as not tested if the app answered nothing but 401 and 403: then
-// a login or a firewall answered, and not the app.
+// onlyDenied marks checks as not tested if the app answered nothing but 401, 403 and
+// redirects: then a login or a firewall answered, and not the app.
 func (r result) onlyDenied(checks []check) {
 	if r.open {
 		return
 	}
 	for _, c := range checks {
 		if r.denied[c.ID] && r.missing[c.ID] == "" {
-			r.missing[c.ID] = "every address is behind a login or a firewall"
+			r.missing[c.ID] = "every address is behind a login or a firewall, or redirects"
 		}
 	}
 }

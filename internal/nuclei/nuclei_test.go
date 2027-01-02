@@ -149,12 +149,21 @@ func TestBusyBrokenOrClosedAppIsNotClean(t *testing.T) {
 		found  int
 		reason map[string]string // by check
 	}{
-		"429":                   {func(string) (int, string) { return 429, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
-		"500":                   {func(string) (int, string) { return 500, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
-		"503":                   {func(string) (int, string) { return 503, "" }, 0, map[string]string{"one": busy, "two": busy}},
-		"401":                   {func(string) (int, string) { return 401, "" }, 0, map[string]string{"one": closed, "two": closed}},
-		"403":                   {func(string) (int, string) { return 403, "" }, 0, map[string]string{"one": closed, "two": closed}},
-		"403 and 429":           {func(p string) (int, string) { return map[bool]int{true: 429, false: 403}[p == "/two"], "" }, 0, map[string]string{"one": closed, "two": busy}},
+		"429":                {func(string) (int, string) { return 429, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
+		"500":                {func(string) (int, string) { return 500, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
+		"503":                {func(string) (int, string) { return 503, "" }, 0, map[string]string{"one": busy, "two": busy}},
+		"401":                {func(string) (int, string) { return 401, "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"403":                {func(string) (int, string) { return 403, "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"403 and 429":        {func(p string) (int, string) { return map[bool]int{true: 429, false: 403}[p == "/two"], "" }, 0, map[string]string{"one": closed, "two": busy}},
+		"302":                {func(string) (int, string) { return 302, "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"302 and 401":        {func(p string) (int, string) { return map[bool]int{true: 401, false: 302}[p == "/two"], "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"one file redirects": {func(p string) (int, string) { return map[bool]int{true: 302, false: 404}[p == "/two"], "" }, 0, nil},
+		"a redirect everywhere else": {func(p string) (int, string) {
+			if p == "/1" {
+				return 200, "yes"
+			}
+			return 302, ""
+		}, 1, nil},
 		"one file is forbidden": {func(p string) (int, string) { return map[bool]int{true: 403, false: 404}[p == "/two"], "" }, 0, nil},
 		"429 on the made-up address": {func(p string) (int, string) {
 			if madeUp(p) {

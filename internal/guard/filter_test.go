@@ -132,7 +132,7 @@ func TestFilterLimitsAnswers(t *testing.T) {
 
 func TestFilterKnowsWhatIsNoAnswer(t *testing.T) {
 	for status, want := range map[int]struct{ judged, denied bool }{
-		200: {true, false}, 302: {true, false}, 404: {true, false}, 401: {true, true}, 403: {true, true},
+		200: {true, false}, 301: {true, true}, 302: {true, true}, 404: {true, false}, 401: {true, true}, 403: {true, true},
 		429: {false, false}, 500: {false, false}, 503: {false, false}, 599: {false, false},
 	} {
 		f, _ := filterFor(t, AppReply{Status: status, Body: []byte("text")}, nil)

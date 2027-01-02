@@ -42,7 +42,7 @@ type Filter struct {
 
 	mu      sync.Mutex
 	results map[string]error // by path: nil when the app gave an answer that counts
-	denied  map[string]bool  // by path: answered with 401 or 403
+	denied  map[string]bool  // by path: answered with 401, 403 or a redirect
 	refused int
 }
 
@@ -113,7 +113,7 @@ func (f *Filter) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.results[r.RequestURI] = err
-	f.denied[r.RequestURI] = err == nil && (reply.Status == http.StatusUnauthorized || reply.Status == http.StatusForbidden)
+	f.denied[r.RequestURI] = err == nil && (reply.Status == http.StatusUnauthorized || reply.Status == http.StatusForbidden || reply.Status/100 == 3)
 	f.mu.Unlock()
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
@@ -152,7 +152,8 @@ func (f *Filter) Result(path string) error {
 	return err
 }
 
-// Denied says whether the app answered a path with 401 or 403.
+// Denied says whether the app answered a path with 401, 403 or a redirect, which often
+// leads to a login page.
 func (f *Filter) Denied(path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()

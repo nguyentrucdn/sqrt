@@ -65,7 +65,7 @@ Not tested: Linux, Intel Macs, other macOS versions, IPv6 to other computers, an
 
 The review reported these problems, which are now fixed and tested:
 
-- **A busy, broken or closed app looked clean.** Answers 429 and 5xx no longer count, for real and for made-up addresses. If the app answers only 401 and 403, its checks are listed as not tested. If it denied nothing at first and then denies every made-up address, there is no finding, because a firewall may have started to block.
+- **A busy, broken or closed app looked clean.** Answers 429 and 5xx no longer count, for real and for made-up addresses. If the app answers only 401, 403 and redirects, its checks are listed as not tested. If it denied nothing at first and then denies every made-up address, there is no finding, because a firewall may have started to block.
 - **Two seal tests could not fail.** A new test loosens the profile rule by rule and checks that the hostile program notices each time.
 - **A sealed program could leave System V objects behind.** It can no longer make them.
 - **Cleaning up could fail without a word.** Locks are now removed first, without following links, and a failure is an error. Folders left by a killed sqrt are removed after 24 hours; one run may take an hour at most.
@@ -77,6 +77,5 @@ Signal 0 to all programs at once is still accepted inside the seal, but this doe
 
 Known limits:
 
-- An app that redirects every address to a login page is still counted as tested.
 - An old folder that cannot be removed is skipped without a message.
 - A file in the sealed folder that has a second name is not unlocked, because the other name may be outside. If it is locked, the failure is reported.

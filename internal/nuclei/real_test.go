@@ -67,6 +67,7 @@ func TestRealNuclei(t *testing.T) {
 		"too busy":              {vulnerable, 0, 30, 429, 0},
 		"broken":                {vulnerable, 0, 30, 503, 0},
 		"needs a login":         {vulnerable, 0, 30, 401, 0},
+		"redirects to a login":  {vulnerable, 0, 30, 302, 0},
 		"behind a firewall":     {vulnerable, 0, 30, 403, 0},
 		"busy when compared":    {vulnerable, 0, 3, 0, 429},
 		"everything, then busy": {map[string]string{"*": everything}, 0, 3, 0, 429},
@@ -86,6 +87,10 @@ func TestRealNuclei(t *testing.T) {
 				if strings.HasPrefix(r.URL.Path, "/sqrt-") {
 					status = c.madeUp
 				}
+				if status == http.StatusFound {
+					http.Redirect(w, r, "/login", status)
+					return
+				}
 				if status != 0 {
 					w.WriteHeader(status)
 					return
@@ -95,7 +100,7 @@ func TestRealNuclei(t *testing.T) {
 					body = c.pages["*"]
 				}
 				if body == "" {
-					http.Redirect(w, r, "/login", http.StatusFound)
+					http.NotFound(w, r)
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
