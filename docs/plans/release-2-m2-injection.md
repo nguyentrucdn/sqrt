@@ -1,0 +1,78 @@
+# Injection Tests Implementation Plan (release 2, part 1, milestone 2)
+
+**Goal:** `sqrt test ./my-app --url URL` sends harmless attacks to a running app and proves injection flaws: database, command, template, file path, server-side requests, header and redirect.
+
+**Architecture:** `internal/access.Route` gains `inputs` (name, place, example) and `reads_only`. `internal/attack` holds the payloads and judges as pure code: each takes a way to send one request with one input changed, and returns a verdict with evidence. It never opens a connection; `guard.AppClient` sends. `guard` gains a one-time local listener for callback tests. `cmd/sqrt` adds the `test` command, which reuses `reach` (proof and consent) from milestone 1.
+
+**Spec:** [release-2-live-tests.md](../design/release-2-live-tests.md) sections 5, 7, 8, 9.
+
+## Constraints
+
+- Standard library only. Only `guard` uses the network, and keeps every limit.
+- A default run sends only GET and HEAD, plus login. Inputs in a form or JSON body are tested only on a route marked `"reads_only": true`. Bodies that can change data wait for milestone 5 (`--allow-changes`).
+- Attack inputs are harmless: true/false conditions, a sum, a short delay, a marker, a read of one standard file, a one-time local address. None writes, deletes, installs or runs a shell. All are listed in one file for review.
+- On a route that may write, a condition that is always true is never sent.
+- Callback tests (B7) need the app to reach a listener on this computer. On a server they are NOT TESTED.
+- CONFIRMED needs the proof in the table below, seen again in a second, separate attempt. Otherwise LIKELY. A test that finds nothing never lowers or removes another finding.
+- Every input and route that could not be tested is listed with the reason.
+
+## Classes and proof
+
+| Class | Attack | CONFIRMED when | LIKELY when |
+|---|---|---|---|
+| B1 SQL/NoSQL | a condition true, one false, a value that errors | true and false answers differ the same way twice, or a 3s delay follows the input twice | a database error appears |
+| B2 command | `;expr 7*13` and a short sleep | `91` appears where it was not in the input, or the delay follows the input twice | — |
+| B3 template/code | `${7*13}`, `{{7*13}}`, `<%=7*13%>` | `91` appears and the raw text does not | — |
+| B4 XSS | a marker with `<>"'` | never (no browser) | the marker comes back unescaped where a browser would run it |
+| B6 path traversal | `../` steps to a standard read-only file | a known line of that file appears | — |
+| B7 SSRF | a one-time `http://127.0.0.1:PORT/ID` (local app only) | the listener is reached with that ID | the input names a URL and the answer changes with it |
+| B10 header | a value with `\r\n` and a marker header | the marker returns as a response header | — |
+| B12 open redirect | an outside address in redirect-shaped inputs | a 3xx answer sends the visitor there | — |
+
+`B9` (XXE) needs an XML body, so it waits for milestone 5 with the change tests.
+
+## Interfaces
+
+```go
+// internal/access
+type Input struct { Name, Place, Example string } // place: query, path, header, cookie, form, json
+// Route gains Inputs []Input and ReadsOnly bool.
+func (m Map) placesFor(r Route) []Input // inputs a default run may use
+
+// internal/attack
+type Request struct { Method, Path string; Headers map[string]string; Body []byte; Kind string }
+type Reply struct { Status int; Headers http.Header; Body []byte; Took time.Duration; Err error }
+type Send func(ctx context.Context, r Request) Reply
+type Probe struct { Class, ID, Title string; ... }
+func Probes(callback *Listener) []Probe
+func Run(ctx, send Send, base Request, in access.Input, probes []Probe, out model.Sink)
+
+// internal/guard
+type Listener struct { ... }
+func Listen(ctx context.Context) (*Listener, error) // 127.0.0.1, random port
+func (l *Listener) URL(id string) string
+func (l *Listener) Seen(id string) bool
+func (l *Listener) Close() error
+```
+
+## Tasks
+
+- [ ] **1. Inputs in the map.** Add `Input`, `Route.Inputs`, `Route.ReadsOnly`; check them; fill from framework packs, OpenAPI parameters and query examples. Maps from release 1 still load.
+- [ ] **2. Payloads and judges.** `internal/attack`: each class as data plus a judge, tested with a fake `Send` for a vulnerable app (CONFIRMED), a safe app (nothing) and an erroring app (LIKELY). Second attempt required for CONFIRMED.
+- [ ] **3. Local callback listener.** `guard.Listen`: 127.0.0.1, random port, one-time IDs, size and time limits, reached only from this computer. B7 uses it; NOT TESTED on a server.
+- [ ] **4. The `test` command.** `sqrt test --url URL --app FOLDER`; reuse `reach`; run probes on every testable input; order inputs a code rule already suspects first; merge a proved suspicion into one finding; report. `--only "METHOD /path"`. Requires `--app` in this milestone; the page crawler comes later.
+- [ ] **5. Prove it.** The five sample shops gain a vulnerable and a fixed version of each class that fits them. Every planted flaw is found and no fixed one. README. All suites. Independent review.
+
+## Decisions
+
+- `sqrt test` requires `--app` for now. Finding inputs by crawling pages is a later milestone.
+- A form or JSON input is skipped with a clear note unless the route is `reads_only`, because a body can change data.
+- The callback listener binds `127.0.0.1` only. A server cannot reach it, so B7 there is NOT TESTED, not LIKELY.
+
+## Review focus
+
+1. Any attack that could change or delete data, overload the app, or reach another computer.
+2. A false CONFIRMED: an app that reflects input, a catch-all page, a slow app mistaken for a time delay.
+3. The always-true condition never sent to a writing route.
+4. The callback listener reachable from outside this computer, or its IDs guessable.
+5. A run that stops or fails but looks complete.

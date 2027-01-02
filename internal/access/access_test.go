@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,4 +196,59 @@ func TestMapFile(t *testing.T) {
 	if err := m.Save(link); err == nil {
 		t.Error("wrote through a link")
 	}
+}
+
+func TestInputs(t *testing.T) {
+	// Path placeholders and a query example become inputs on their own.
+	m := Map{}
+	m.Add([]Route{{Method: "GET", Path: "/orders/{id}", Who: Owner, Example: "/orders/17?sort=date&q=tea"}})
+	got := m.Routes[0].allInputs()
+	want := "id:path q:query sort:query"
+	if names(got) != want {
+		t.Errorf("auto inputs: %q, want %q", names(got), want)
+	}
+
+	// A read-only run uses path, query, header and cookie, but a form or JSON body only on a reads-only route.
+	r := Route{Method: "GET", Path: "/a/{id}", Who: Login, Inputs: []Input{
+		{Name: "id", Place: "path"}, {Name: "q", Place: "query"}, {Name: "X-Region", Place: "header"},
+		{Name: "sid", Place: "cookie"}, {Name: "note", Place: "form"}, {Name: "body", Place: "json"},
+	}}
+	if names(r.readInputs()) != "X-Region:header id:path q:query sid:cookie" {
+		t.Errorf("read run: %q", names(r.readInputs()))
+	}
+	r.ReadsOnly = true
+	if names(r.readInputs()) != "X-Region:header body:json id:path note:form q:query sid:cookie" {
+		t.Errorf("reads_only run: %q", names(r.readInputs()))
+	}
+
+	// The map file carries inputs and reads_only, and checks them.
+	file := filepath.Join(t.TempDir(), FileName)
+	ok := `{"confirmed": true, "routes": [{"method": "POST", "path": "/search", "who": "login", "reads_only": true, "inputs": [{"name": "q", "place": "form", "example": "tea"}]}]}`
+	os.WriteFile(file, []byte(ok), 0o644)
+	loaded, _, err := Load(file)
+	if err != nil || !loaded.Routes[0].ReadsOnly || loaded.Routes[0].Inputs[0].Name != "q" {
+		t.Errorf("%+v %v", loaded, err)
+	}
+	route := func(s string) string {
+		return `{"routes": [{"method": "GET", "path": "/a", "who": "login", "inputs": [` + s + `]}]}`
+	}
+	for _, bad := range []string{
+		route(`{"name": "", "place": "query"}`),
+		route(`{"name": "q", "place": "cooky"}`),
+		route(`{"name": "a b", "place": "header"}`),
+	} {
+		os.WriteFile(file, []byte(bad), 0o644)
+		if _, _, err := Load(file); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}
+
+func names(in []Input) string {
+	var s []string
+	for _, x := range in {
+		s = append(s, x.Name+":"+x.Place)
+	}
+	slices.Sort(s)
+	return strings.Join(s, " ")
 }
