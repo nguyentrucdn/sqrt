@@ -169,7 +169,7 @@ The signed record is the stronger check. Someone who could replace a file could 
 
 ```
 go vet ./... && go test -race ./...
-go test -tags apps ./test                 # two-user test on sample apps
+go test -tags apps ./test                 # two-user and live tests on sample apps
 go test -tags engine ./packs              # tests the code rules, after setup
 go test -tags live ./test -parallel 4     # uses real services
 ```
