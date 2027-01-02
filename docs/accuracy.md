@@ -92,6 +92,7 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 | C2 open CORS | Yes | Yes |
 | C3 exposed .git | Yes | Yes |
 | C1 debug endpoint | Yes | Yes |
+| C1, C3 with Nuclei (3 of 30 checks, macOS only) | Yes (LIKELY) | Yes |
 | A5 extra fields in a write (`--allow-changes`) | Yes | Yes |
 | A10 skipped step (`--allow-changes`) | Yes | Yes |
 | H3 forged webhook (`--allow-changes`) | Yes | Yes |

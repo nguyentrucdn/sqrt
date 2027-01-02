@@ -119,6 +119,7 @@ The first run writes `sqrt-access.json` with the routes and the inputs it found.
 - The test of wrong passwords needs `SQRT_A_USER` and `SQRT_B_USER`, to be sure that it never uses user A's account.
 - In scripts, `--confirm-test-server NAME` answers both questions, also the one for `--allow-changes`.
 - A finding is **CONFIRMED** only when the attack is proved, such as a calculation the app ran or a system file it returned, seen twice. Otherwise it is **LIKELY**. Reflected cross-site scripting stays LIKELY, because no browser is used.
+- **Optional, macOS only:** `./bin/sqrt setup --nuclei` downloads [Nuclei](https://github.com/projectdiscovery/nuclei) (about 47 MB). `sqrt test` then looks for about 30 more exposed files and debug pages. Nuclei is not trusted: macOS seals it, so it can reach only your app, through sqrt, and cannot read your files. What it finds is **LIKELY**. Without it, those checks are listed as not tested.
 - Server-side request tests work only for an app on this computer, which can call back to sqrt. On a server they are listed as not tested.
 - Every input and route that could not be tested is listed with the reason. Use `--only "GET /path"` to test one route, or `--only "flow NAME"` for one skipped step.
 

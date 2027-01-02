@@ -1,13 +1,13 @@
 # Exploit inventory and detection roadmap
 
-Date: 2027-01-01. Release 1 is built. **Releases 2 to 5 are plans.** Measured results are in [accuracy.md](accuracy.md).
+Date: 2027-01-02. Release 1 and part 1 of release 2 are built. **The rest of release 2, and releases 3 to 5, are plans.** Measured results are in [accuracy.md](accuracy.md).
 
 Individual exploits cannot all be listed, because new ones appear daily. This inventory lists **76 classes** of weakness and malicious behaviour. Published flaws in dependencies are handled by updating the OSV and CISA data, not by editing this list.
 
 ## How to read it
 
 - **Flag:** the first release that can report the class, as `LIKELY` or `AI SUSPECTED`, or as a directly observed fact.
-- **Confirm:** the first release with a method that can confirm it in suitable cases. `—` means no reliable automatic confirmation is planned.
+- **Confirm:** the first release with a method that can confirm it in suitable cases. `—` means no reliable automatic confirmation is planned. `Later` means that we want it, but no release is chosen yet.
 - **A release number means a method exists, not that every case is found.** Accuracy must be measured for each class before we claim support.
 - Fixed code rules start with JavaScript/TypeScript and Python. In other languages, release 1 relies on AI review, so flags are less reliable.
 
@@ -42,10 +42,10 @@ This supports putting access control and injection first. The list leans towards
 | A3 | Important function with no login | Access map, then anonymous request | 1 | 1 | CWE-306, A07, API2 |
 | A4 | Login bypass through another path | AI review; live checks of alternative routes | 1 | 2 | CWE-287, CWE-288, CWE-290, A07, API2 |
 | A5 | Hidden fields exposed or changeable (mass assignment) | Code rules and AI; live field tests | 1 | 2 | CWE-915, CWE-200, A01, API3 |
-| A6 | Weak or default passwords, no attempt limits | Config checks; small, capped test on the user's own accounts | 1 | 2 | CWE-521, CWE-798, CWE-1392, CWE-307, A07, API2 |
+| A6 | Weak or default passwords, no attempt limits | Config checks; small, capped test on the user's own accounts | 1 | — | CWE-521, CWE-798, CWE-1392, CWE-307, A07, API2 |
 | A7 | Session and token flaws (JWT, OAuth, session reuse) | Code rules and AI; live token tests | 1 | 2 | CWE-384, CWE-613, CWE-347, A07 |
-| A8 | Cross-site request forgery | Code rules; live test | 1 | 2 | CWE-352, A01 |
-| A9 | Missing database row rules (e.g. Supabase) | Read policy files; anonymous and two-user tests | 1 | 2 | CWE-862, CWE-284, A01 |
+| A8 | Cross-site request forgery | Code rules; live test | 1 | Later | CWE-352, A01 |
+| A9 | Missing database row rules (e.g. Supabase) | Read policy files; anonymous and two-user tests | 1 | Later | CWE-862, CWE-284, A01 |
 | A10 | Skipping a required step or approval (second login step, payment confirmation, two-person approval) | Map the steps; try the final action without them, or create and approve from one account | 1 | 2 | CWE-304, CWE-841, CWE-288, A06, A07, API2, API6 |
 
 ### B. Injection and unsafe input
@@ -55,14 +55,14 @@ This supports putting access control and injection first. The list leans towards
 | B1 | SQL and NoSQL injection | Trace input to queries; live test | 1 | 2 | CWE-89, CWE-943, A05 |
 | B2 | Operating system command injection | Trace input to commands; live test | 1 | 2 | CWE-78, CWE-77, A05 |
 | B3 | Code and template injection | Trace input to code evaluation; live test | 1 | 2 | CWE-94, CWE-95, CWE-1336, A05 |
-| B4 | Cross-site scripting | Code rules; browser test | 1 | 2 | CWE-79, A05 |
-| B5 | Unsafe deserialization | Code rules; known-flaw match; safe live probe | 1 | 2 | CWE-502, A08 |
+| B4 | Cross-site scripting | Code rules; browser test | 1 | Later | CWE-79, A05 |
+| B5 | Unsafe deserialization | Code rules; known-flaw match; safe live probe | 1 | Later | CWE-502, A08 |
 | B6 | Path traversal and file inclusion | Trace input to file access; live test | 1 | 2 | CWE-22, CWE-73, CWE-98, CWE-59, A01, A05 |
 | B7 | Server-side request forgery | Trace input to web requests; callback test | 1 | 2 | CWE-918, A01, API7 |
-| B8 | Dangerous file upload | Code rules; harmless upload test | 1 | 2 | CWE-434, A06 |
-| B9 | XML external entities | Parser settings; callback test | 1 | 2 | CWE-611, A02 |
-| B10 | LDAP, header, log and other injection | Code rules; some live tests | 1 | 2 | CWE-90, CWE-113, CWE-117, CWE-20, CWE-116, A05 |
-| B11 | Prototype pollution | JavaScript rules; live test | 1 | 2 | CWE-1321, A05 |
+| B8 | Dangerous file upload | Code rules; harmless upload test | 1 | Later | CWE-434, A06 |
+| B9 | XML external entities | Parser settings; callback test | 1 | Later | CWE-611, A02 |
+| B10 | LDAP, header, log and other injection | Code rules; some live tests | 1 | Later | CWE-90, CWE-113, CWE-117, CWE-20, CWE-116, A05 |
+| B11 | Prototype pollution | JavaScript rules; live test | 1 | Later | CWE-1321, A05 |
 | B12 | Open redirect | Code rules; live test | 1 | 2 | CWE-601, A01 |
 
 ### C. Web, protocol and configuration
@@ -72,11 +72,11 @@ This supports putting access control and injection first. The list leans towards
 | C1 | Debug pages, exposed admin panels, unsafe defaults | Config files; live checks | 1 | 2 | CWE-16, CWE-489, CWE-1188, CWE-693, A02, API8 |
 | C2 | Permissive CORS and missing browser protections | Config files; response headers | 1 | 2 | CWE-942, CWE-1021, CWE-693, A02, API8 |
 | C3 | Exposed files: .git, .env, backups, source maps | Live checks | 2 | 2 | CWE-200, CWE-538, CWE-552, A02 |
-| C4 | Request smuggling and cache poisoning | Carefully limited live tests | 2 | 2 | CWE-444, CWE-525, A02 |
-| C5 | Forgotten APIs, old versions, test environments | Compare code routes, documents and live routes | 1 | 2 | CWE-1059, A02, API9 |
+| C4 | Request smuggling and cache poisoning | Carefully limited live tests | Later | Later | CWE-444, CWE-525, A02 |
+| C5 | Forgotten APIs, old versions, test environments | Compare code routes, documents and live routes | 1 | — | CWE-1059, A02, API9 |
 | C6 | Information leaks in errors and responses | Code rules; live tests | 1 | 2 | CWE-209, CWE-200, A10 |
 | C7 | Resource exhaustion and slow patterns | Find missing limits. No denial-of-service attacks | 1 | — | CWE-400, CWE-770, CWE-1333, API4 |
-| C8 | Failing open and poor error handling | AI review; limited live tests | 1 | 2 | CWE-636, CWE-703, CWE-755, A10 |
+| C8 | Failing open and poor error handling | AI review; limited live tests | 1 | Later | CWE-636, CWE-703, CWE-755, A10 |
 | C9 | Missing security logs and alerts | Look for logging at key actions | 1 | — | CWE-778, A09, CICD-SEC-10 |
 
 ### D. Secrets and cryptography
@@ -85,8 +85,8 @@ This supports putting access control and injection first. The list leans towards
 |---|---|---|---|---|---|
 | D1 | Secrets in code, history, images or apps | Pattern search. Presence confirmed, never used to log in | 1 | 1 | CWE-798, CWE-312, CWE-540, A04, CICD-SEC-6, M1 |
 | D2 | Weak or misused encryption and randomness | Code rules | 1 | — | CWE-327, CWE-328, CWE-330, CWE-916, A04, M10 |
-| D3 | Missing signature or certificate checks | Code rules; interception test | 1 | 2 | CWE-295, CWE-347, CWE-345, A04, A08, M5 |
-| D4 | Sensitive data sent or stored unprotected | Code rules; traffic and storage checks | 1 | 2 | CWE-319, CWE-311, A04, M5, M9 |
+| D3 | Missing signature or certificate checks | Code rules; interception test | 1 | Later | CWE-295, CWE-347, CWE-345, A04, A08, M5 |
+| D4 | Sensitive data sent or stored unprotected | Code rules; traffic and storage checks | 1 | Later | CWE-319, CWE-311, A04, M5, M9 |
 
 ### E. Software supply chain
 
@@ -121,7 +121,7 @@ This supports putting access control and injection first. The list leans towards
 
 | ID | Exploit class | How we look for it | Flag | Confirm | Mapped to |
 |---|---|---|---|---|---|
-| H1 | Race conditions, such as spending a balance twice | AI review; opt-in parallel test | 1 | 2 | CWE-362, CWE-367, A06 |
+| H1 | Race conditions, such as spending a balance twice | AI review; opt-in parallel test | 1 | Later | CWE-362, CWE-367, A06 |
 | H2 | Business rule abuse (prices, coupons, workflow) | AI review; user-described rules | 1 | 5 | CWE-840, CWE-841, A06, API6 |
 | H3 | Blind trust in other services and webhooks | Code rules and AI; forged webhook test | 1 | 2 | CWE-345, CWE-346, A08, API10 |
 
@@ -135,7 +135,7 @@ This supports putting access control and injection first. The list leans towards
 | I4 | Tampered agent files, tools and MCP servers | AI tool file checks | 1 | 1 | CWE-506, LLM04, ASI04 |
 | I5 | Secrets or private context leaking | Code review; live test | 1 | 5 | CWE-200, LLM02, LLM08 |
 | I6 | Poisoned memory, search data or models | Check who can write to data sources; live test | 1 | 5 | CWE-345, LLM05, LLM09, ASI06 |
-| I7 | Exposed AI servers and unlimited spending | Config review; live checks | 1 | 2 | CWE-306, CWE-770, LLM06 |
+| I7 | Exposed AI servers and unlimited spending | Config review; live checks | 1 | Later | CWE-306, CWE-770, LLM06 |
 | I8 | Unsafe links between agents, cascading failures | Design review by AI; limited live tests | 5 | — | CWE-346, ASI07, ASI08, ASI10 |
 | I9 | Misinformation and excessive human trust | Mostly outside a scanner's ability. Missing approval steps only | 5 | — | LLM07, ASI09 |
 
@@ -188,10 +188,12 @@ Totals are cumulative and count classes, **not the share of real bugs found**.
 | Release | Adds | Classes flagged | Classes confirmable |
 |---|---|---|---|
 | **1. Trust the code** | Secrets, dependencies, packages, pipelines, AI review, two-user access test | 60 of 76 | 9 |
-| **2. Test it running** | Live injection, login and configuration tests; Docker; sealed sandbox; binary protection checks | 66 of 76 | 49 |
-| **3. Apps on devices** | Android, then Windows and macOS, then iPhone | 72 of 76 | 55 |
-| **4. The platform** | Dashboard, schedules, alerts. No new classes, but faster notice of new flaws | 72 of 76 | 55 |
-| **5. Deep scans** | Memory fuzzing, AI app attack tests, cloud and CI account checks | 76 of 76 | 66 |
+| **2. Test it running** | Live injection, login and configuration tests; Docker; sealed sandbox; binary protection checks | 65 of 76 | 33 |
+| **3. Apps on devices** | Android, then Windows and macOS, then iPhone | 71 of 76 | 39 |
+| **4. The platform** | Dashboard, schedules, alerts. No new classes, but faster notice of new flaws | 71 of 76 | 39 |
+| **5. Deep scans** | Memory fuzzing, AI app attack tests, cloud and CI account checks | 75 of 76 | 50 |
+
+**What changed on 2027-01-02.** Part 1 of release 2, the tests on a running app, is built. These classes were planned for release 2 and are now `Later`, because a safe and general proof does not exist yet or needs more work: A8, A9, B4, B5, B8, B9, B10, B11, C4, C8, D3, D4, H1, I7. A6 and C5 can be flagged, but not proved. The reasons are in the [design](design/release-2-live-tests.md). Docker images and the sealed sandbox, parts 2 and 3 of release 2, are still plans.
 
 **Release 1 core set.** Touching 60 classes does not mean doing 60 well. These 22 must pass the support test below before release; the other 38 ship labelled `EXPERIMENTAL`:
 

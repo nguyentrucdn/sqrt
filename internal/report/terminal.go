@@ -111,7 +111,7 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 // limits says what this kind of run never covers.
 func limits(r model.ScanResult) string {
 	if r.Target.Kind == "running app" {
-		return "Only access to these routes was tested. Run sqrt scan to check the code"
+		return "Only the running app was tested, and only what is listed here. Run sqrt scan to check the code"
 	}
 	return "Not tested: " + notTested
 }

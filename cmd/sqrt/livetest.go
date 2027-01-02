@@ -74,7 +74,7 @@ func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 
 	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: short(address), Kind: "running app", Name: s.Target.Name}}
-	check := attackTest{client: client, headers: headers, setCookies: setCookies, m: m, cb: cb, only: o.only,
+	check := attackTest{client: client, headers: headers, setCookies: setCookies, m: m, cb: cb, only: o.only, nuclei: a.nuclei,
 		changes: o.changes, userA: testUser("A").User, userB: testUser("B").User, log: func(s string) { say("%s", s) }}
 	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"injection tests": check})
 	r.Tools = map[string]string{"sqrt": version}
@@ -95,6 +95,7 @@ type attackTest struct {
 	userA      string
 	userB      string
 	log        func(string)
+	nuclei     nucleiFunc
 }
 
 func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, out model.Sink) error {
@@ -216,6 +217,9 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 				out.AddFinding(f)
 			}
 			notDone("not tested", exNot)
+			if c.client.Stopped() == nil && ctx.Err() == nil {
+				c.runNuclei(ctx, out)
+			}
 		}
 	}
 	// Change tests run only when the user allowed them. After a stop they send nothing,

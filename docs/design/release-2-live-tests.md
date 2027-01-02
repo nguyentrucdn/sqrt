@@ -155,7 +155,7 @@ Two kinds of address exist. Everything else is refused.
 | A9 database row rules | Supabase usually runs at a separate address, which needs its own proof and design | Policy files, release 1 |
 | C8 failing open, D3, D4, I7 | Need network interception or service-specific tests | Code rules and AI |
 
-The roadmap numbers will be corrected when part 1 is approved.
+Also not built in part 1, and reported as not tested or left out: A8, B8, B9, B10 and H1. The [roadmap](../roadmap.md) shows the corrected numbers.
 
 **Inputs.** `sqrt-access.json` gains these optional fields: `inputs` for each route (name; place: path, query, header, cookie, form or JSON; and a normal example value), `reads_only` and `webhook` on a route, `flows` (ordered steps, for A10), and a `logout` path. sqrt fills `inputs` from framework packs, OpenAPI files, and forms and links. The user can correct them. Maps from release 1 still work.
 
