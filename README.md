@@ -6,13 +6,21 @@ An open-source security scanner. Use it to check **your own app**, or to check *
 
 ## Try it
 
-You need Go 1.27 or later, on macOS or Linux.
+sqrt runs on macOS and Linux. To build it, you need Go 1.27 or later:
 
 ```
 go build -o bin/sqrt ./cmd/sqrt
 ./bin/sqrt setup
 ./bin/sqrt scan npm:express@4.17.1
 ```
+
+Or download a built copy from the [releases page](https://github.com/nguyentrucdn/sqrt/releases). Choose `darwin_arm64` for a Mac with Apple silicon, `darwin_amd64` for an Intel Mac, or the matching `linux` file. Before you unpack it, check that GitHub built it from this repository:
+
+```
+gh attestation verify sqrt_0.1.0_darwin_arm64.tar.gz --repo nguyentrucdn/sqrt
+```
+
+Then run `./sqrt` from the unpacked folder wherever this page says `./bin/sqrt`.
 
 You can scan:
 
