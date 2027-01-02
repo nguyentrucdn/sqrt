@@ -2,7 +2,7 @@
 
 An open-source security scanner. Use it to check **your own app**, or to check **an app before you use it**.
 
-> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It can also test your running app, to prove whether one user can open another user's data. It does **not** yet test a running app for anything else. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
+> **Early development.** Today it finds dependencies with known security flaws, packages listed as malicious, leaked secrets, unsafe GitHub Actions, common code flaws in JavaScript, TypeScript and Python, harmful install scripts, planted AI tool files, code that steals keys, packages that differ from their public source, and open database rules (Supabase and Firebase). With an AI service, it also reviews code in any language for missing access checks and other logic mistakes. It can also test your running app: whether one user can open another user's data, and, with harmless attacks, some injection, login and configuration flaws. A clean result does not prove an app is harmless. See the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -102,7 +102,9 @@ The first run writes `sqrt-access.json`: the routes it found and a guess of who 
 
 ## Send harmless attacks to your own app
 
-`sqrt test` sends harmless attacks to a running app you control, and reports what it can prove: database, command and template injection, path traversal and server-side requests; login checks that can be skipped, tokens whose signature is not checked, session cookies missing protections, data shared with other websites, and sensitive files left public such as `.git` and `.env`.
+`sqrt test` sends harmless attacks to a running app you control, and reports what it can prove: database, command and template injection, path traversal and server-side requests; login checks that can be skipped, tokens whose signature is not checked (only JWT), session cookies and pages missing protections, data shared with other websites, errors that show internal details, and sensitive files left public such as `.git` and `.env`.
+
+**Not built yet**, and every run says so: forged requests from other sites, file upload, XML, races, forgotten APIs, source maps, expired tokens, old sessions after logout, and NoSQL.
 
 ```
 export SQRT_A_TOKEN=...                       # optional, for routes behind a login
@@ -112,16 +114,17 @@ export SQRT_A_TOKEN=...                       # optional, for routes behind a lo
 The first run writes `sqrt-access.json` with the routes and the inputs it found. Check it, add any inputs that are missing, then run again.
 
 - It proves a server you control the same way as the access test: on this computer it asks once; on a test server you place a proof file. It keeps the same speed and request limits.
-- By default it sends only page reads (GET and HEAD). A request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`, because a body can change data. Other changes need `--allow-changes`.
+- By default it sends only page reads (GET and HEAD). Injection into a request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`. Otherwise each of its inputs is listed as not tested, also with `--allow-changes`.
 - **`--allow-changes`** also sends requests that change data, and asks a second time before it starts. It tests four things: a write that accepts extra fields such as a role, a required step that can be skipped, a webhook without a valid signature, and no limit on wrong passwords. The first three need a `result` page in the map, which sqrt reads before and after. Add `becomes`, the value expected after the change: without it, a skipped step or a forged webhook is at most LIKELY when `result` names a field. The `help` lines in `sqrt-access.json` show how to write it.
 - **Requests are really sent.** The last step of each flow is carried out, also if it is a payment. A write is sent twice: first as it is, then with one extra field.
 - **Changes stay.** sqrt does not undo anything: user A may have gained extra rights, forged webhooks may have been processed, and user B may be locked out after up to 6 wrong passwords. Use a test database, and reset it before each run. **A second run without a reset cannot judge the first three tests**, because the page may already show the change, so they are listed as not tested. It never sends a delete request.
 - The test of wrong passwords needs `SQRT_A_USER` and `SQRT_B_USER`, to be sure that it never uses user A's account.
 - In scripts, `--confirm-test-server NAME` answers both questions, also the one for `--allow-changes`.
-- A finding is **CONFIRMED** only when the attack is proved, such as a calculation the app ran or a system file it returned, seen twice. Otherwise it is **LIKELY**. Reflected cross-site scripting stays LIKELY, because no browser is used.
-- **Optional, macOS only:** `./bin/sqrt setup --nuclei` downloads [Nuclei](https://github.com/projectdiscovery/nuclei) (about 47 MB). `sqrt test` then looks for about 30 more exposed files and debug pages. Nuclei is not trusted: macOS seals it, so it can reach only your app, through sqrt, and cannot read your files. What it finds is **LIKELY**. Without it, those checks are listed as not tested.
+- A finding is **CONFIRMED** only when the attack is proved, such as a calculation the app ran or a system file it returned, seen twice, or when a fact was seen directly, such as a missing header. Otherwise it is **LIKELY**. Reflected cross-site scripting stays LIKELY, because no browser is used.
+- **Optional, macOS only:** `./bin/sqrt setup --nuclei` downloads [Nuclei](https://github.com/projectdiscovery/nuclei) (about 47 MB). `sqrt test` then looks for about 30 more exposed files and debug pages. Nuclei is not trusted: macOS seals it, so it can reach only your app, through sqrt, and cannot read your files. What it finds is **LIKELY**. It runs last. Without it, those checks are listed as not tested.
 - Server-side request tests work only for an app on this computer, which can call back to sqrt. On a server they are listed as not tested.
-- Every input and route that could not be tested is listed with the reason. Use `--only "GET /path"` to test one route, or `--only "flow NAME"` for one skipped step.
+- Every input and route that could not be tested is listed with the reason, also after an early stop. A very long list is shortened in the text report, which then says so; `--format html` and `--format json` show all of it.
+- Each finding shows the command to repeat it. Use `--only "GET /path"` to test one route, or `--only "flow NAME"` for one skipped step.
 
 ## How it protects you
 

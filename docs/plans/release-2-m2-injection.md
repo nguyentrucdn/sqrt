@@ -9,9 +9,9 @@
 ## Constraints
 
 - Standard library only. Only `guard` uses the network, and keeps every limit.
-- A default run sends only GET and HEAD, plus login. Inputs in a form or JSON body are tested only on a route marked `"reads_only": true`. Bodies that can change data wait for milestone 5 (`--allow-changes`).
+- A default run sends only GET and HEAD, plus login. Inputs in a form or JSON body are tested only on a route marked `"reads_only": true`. Bodies that can change data are not tested, also not with `--allow-changes`: that is not built.
 - Attack inputs are harmless: true/false conditions, a sum, a short delay, a marker, a read of one standard file, a one-time local address. None writes, deletes, installs or runs a shell. All are listed in one file for review.
-- On a route that may write, a condition that is always true is never sent.
+- Nothing is sent to a route that may write.
 - Callback tests (B7) need the app to reach a listener on this computer. On a server they are NOT TESTED.
 - CONFIRMED needs the proof in the table below, seen again in a second, separate attempt. Otherwise LIKELY. A test that finds nothing never lowers or removes another finding.
 - Every input and route that could not be tested is listed with the reason.
@@ -20,16 +20,16 @@
 
 | Class | Attack | CONFIRMED when | LIKELY when |
 |---|---|---|---|
-| B1 SQL/NoSQL | a true and a false condition joined with AND, and a value that errors | the true condition gives the normal answer and the false one differs, twice | a database error appears |
-| B2 command | `;expr 7*13` and a short sleep | `91` appears where it was not in the input, or the delay follows the input twice | — |
-| B3 template/code | `${7*13}`, `{{7*13}}`, `<%=7*13%>` | `91` appears and the raw text does not | — |
+| B1 SQL (NoSQL is not built) | a true and a false condition joined with AND, and a value that errors | the true condition gives the normal answer and the false one differs, twice | a database error appears, and the conditions gave no proof |
+| B2 command | a product of two random numbers, and a short sleep | the product appears twice where it was not in the input, or the delay follows the input twice | — |
+| B3 template/code | the same product in `${…}`, `{{…}}` and `<%=…%>` | the product appears twice and the raw text does not | — |
 | B4 XSS | a marker with `<>"'` | never (no browser) | the marker comes back unescaped where a browser would run it |
 | B6 path traversal | `../` steps to a standard read-only file | a known line of that file appears | — |
 | B7 SSRF | a one-time `http://127.0.0.1:PORT/ID` (local app only) | the listener is reached with that ID | the input names a URL and the answer changes with it |
 | B10 header | not sent: the standard HTTP client rejects the line break this needs | — (NOT TESTED) | — |
 | B12 open redirect | an outside address in redirect-shaped inputs | a 3xx answer sends the visitor there | — |
 
-`B9` (XXE) needs an XML body, so it waits for milestone 5 with the change tests.
+`B9` (XXE) needs an XML body. It is not built.
 
 ## Interfaces
 
@@ -60,14 +60,14 @@ func (l *Listener) Close() error
 - [x] **1. Inputs in the map.** Add `Input`, `Route.Inputs`, `Route.ReadsOnly`; check them; fill from framework packs, OpenAPI parameters and query examples. Maps from release 1 still load.
 - [x] **2. Payloads and judges.** `internal/attack`: each class as data plus a judge, tested with a fake `Send` for a vulnerable app (CONFIRMED), a safe app (nothing) and an erroring app (LIKELY). Second attempt required for CONFIRMED.
 - [x] **3. Local callback listener.** `guard.Listen`: 127.0.0.1, random port, one-time IDs, size and time limits, reached only from this computer. B7 uses it; NOT TESTED on a server.
-- [x] **4. The `test` command.** `sqrt test --url URL --app FOLDER`; reuse `reach`; run probes on every testable input; order inputs a code rule already suspects first; merge a proved suspicion into one finding; report. `--only "METHOD /path"`. Requires `--app` in this milestone; the page crawler comes later.
-- [x] **5. Prove it.** The five sample shops gain a vulnerable and a fixed version of each class that fits them. Every planted flaw is found and no fixed one. README. All suites. Independent review.
+- [x] **4. The `test` command.** `sqrt test --url URL --app FOLDER`; reuse `reach`; run probes on every testable input; report. **Not built:** testing inputs that a code rule suspects first, and merging a proved suspicion into one finding. `--only "METHOD /path"`. Requires `--app` in this milestone; the page crawler comes later.
+- [x] **5. Prove it.** The Go sample has a vulnerable and a fixed version of B1, B4, B6, B7 and B12. Each planted flaw is found and no fixed one. README. All suites. Independent review.
 
 ## Decisions
 
 - `sqrt test` requires `--app` for now. Finding inputs by crawling pages is a later milestone.
 - A form or JSON input is skipped with a clear note unless the route is `reads_only`, because a body can change data.
-- Ordering inputs a code rule already suspects first, and merging a proved suspicion with the code finding into one, are deferred to the reports milestone. For now every input is tested and a proved injection is its own finding.
+- Ordering inputs a code rule already suspects first, and merging a proved suspicion with the code finding into one, are **not built**. Every input is tested and a proved injection is its own finding.
 - Header injection (B10) is reported NOT TESTED, because the standard HTTP client will not send a line break in a header, and query or body placements percent-encode it. The review confirmed a real client cannot send it.
 - The callback listener binds `127.0.0.1` only. A server cannot reach it, so B7 there is NOT TESTED, not LIKELY.
 - The live samples are in the Go app (B1, B4, B6, B12 and the B7 callback), run vulnerable and fixed. The probes are black-box HTTP and do not depend on the app's language, unlike route discovery, so one real app proves them; the other four sample apps keep their access-test samples.
@@ -85,6 +85,6 @@ An independent review found 1 critical, 2 important and 4 minor problems. All ar
 
 1. Any attack that could change or delete data, overload the app, or reach another computer.
 2. A false CONFIRMED: an app that reflects input, a catch-all page, a slow app mistaken for a time delay.
-3. The always-true condition never sent to a writing route.
+3. Nothing sent to a writing route.
 4. The callback listener reachable from outside this computer, or its IDs guessable.
 5. A run that stops or fails but looks complete.

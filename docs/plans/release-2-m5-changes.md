@@ -38,7 +38,9 @@ Validate all new fields in `Map.Check`. Maps from earlier releases still load.
 | A10 skipped step | run a `flow`'s final step without the earlier ones | the flow's `result` shows it took effect |
 | H3 forged webhook | POST the `webhook` body with no or a wrong signature | the `result` shows it took effect |
 
-**Deferred, noted in the report:** A8 (CSRF) needs real browser cookie rules; H1 (race) is timing-flaky; B8/B9 (upload, XXE) need file and XML handling. They wait for a later milestone.
+**Not built, and every report says so:** A8 (CSRF) needs real browser cookie rules; H1 (race) is timing-flaky; B8/B9 (upload, XXE) need file and XML handling.
+
+**Also not built:** injection tests in the forms and JSON bodies of routes that write. `--allow-changes` runs only the four tests above, and the report names each such input as not tested.
 
 ## Tasks
 
