@@ -112,3 +112,28 @@ func TestUnzipRefusesTricks(t *testing.T) {
 		}
 	}
 }
+
+func TestNucleiRunsOnlySealed(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	m, p := setup(t, "#!/bin/sh\n/usr/bin/touch '"+ran+"'\n")
+	p.Name = "nuclei"
+	if err := m.Install(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	real, err := Nuclei("darwin", "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real.Name = "renamed"
+	for _, p := range []Pin{p, real} {
+		if _, err := m.Run(context.Background(), p, t.TempDir()); !errors.Is(err, ErrOnlySealed) {
+			t.Errorf("Run %s: error = %v; want ErrOnlySealed", p.Name, err)
+		}
+		if _, err := m.RunWith(context.Background(), Options{Git: true}, p, t.TempDir()); !errors.Is(err, ErrOnlySealed) {
+			t.Errorf("RunWith %s: error = %v; want ErrOnlySealed", p.Name, err)
+		}
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("it ran")
+	}
+}

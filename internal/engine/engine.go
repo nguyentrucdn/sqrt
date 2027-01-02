@@ -26,6 +26,7 @@ import (
 var (
 	ErrNotInstalled = errors.New("engine is not installed; run: sqrt setup")
 	ErrChecksum     = errors.New("engine checksum does not match")
+	ErrOnlySealed   = errors.New("this engine is not trusted and may only run sealed")
 )
 
 const (
@@ -201,13 +202,17 @@ func (m Manager) Program(p Pin) (string, error) {
 	return m.path(p), nil
 }
 
-// Run verifies and runs an engine in workdir, without the user's environment.
+// Run verifies and runs an engine in workdir, without the user's environment. It refuses
+// Nuclei, which only internal/seal may run.
 func (m Manager) Run(ctx context.Context, p Pin, workdir string, args ...string) (Output, error) {
 	return m.RunWith(ctx, Options{}, p, workdir, args...)
 }
 
 // RunWith is Run with options.
 func (m Manager) RunWith(ctx context.Context, o Options, p Pin, workdir string, args ...string) (Output, error) {
+	if p.onlySealed() {
+		return Output{}, fmt.Errorf("%s: %w", p.Name, ErrOnlySealed)
+	}
 	if err := verify(m.path(p), p.Name, p.SHA256); err != nil {
 		return Output{}, err
 	}
