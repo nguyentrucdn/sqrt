@@ -1,6 +1,9 @@
 package access
 
 import (
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -45,5 +48,61 @@ func TestChangeFieldsAreChecked(t *testing.T) {
 func TestHelpExplainsFlows(t *testing.T) {
 	if all := strings.Join(help, "\n"); !strings.Contains(all, "clean state") || !strings.Contains(all, "two steps") {
 		t.Error("the help must say that a flow starts from a clean state and needs two steps")
+	}
+}
+
+// An expected value must be one that a page can show, and needs a field to look in.
+func TestBecomesIsChecked(t *testing.T) {
+	for becomes, want := range map[string]string{
+		`"paid"`: "", `true`: "", `3`: "",
+		`""`: "becomes", `" "`: "becomes", `null`: "becomes", `{"a": 1}`: "becomes", `["paid"]`: "becomes",
+	} {
+		file := filepath.Join(t.TempDir(), FileName)
+		os.WriteFile(file, []byte(`{"routes": [{"method": "POST", "path": "/a", "who": "login", "result": {"path": "/b", "field": "status", "becomes": `+becomes+`}}]}`), 0o644)
+		m, _, err := Load(file)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: %v, want %q", becomes, err, want)
+		}
+		if want != "" {
+			continue
+		}
+		if err := m.Save(file); err != nil {
+			t.Error(err)
+		}
+		if again, _, err := Load(file); err != nil || string(again.Routes[0].Result.Becomes) != becomes {
+			t.Errorf("%s was not kept: %v", becomes, err)
+		}
+	}
+	m := Map{Routes: []Route{{Method: "POST", Path: "/a", Who: Login, Result: &Check{Path: "/b", Text: "paid", Becomes: []byte(`"paid"`)}}}}
+	if err := m.Check(); err == nil || !strings.Contains(err.Error(), "becomes") {
+		t.Errorf("becomes with text: %v", err)
+	}
+}
+
+func TestHelpExplainsChangeTests(t *testing.T) {
+	all := strings.Join(help, "\n")
+	for _, want := range []string{"becomes", "LIKELY", "sends the request twice", "really sent", "second run"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the help does not say %q", want)
+		}
+	}
+}
+
+// A hidden field that changes the request method could turn a login into a delete.
+func TestLoginNeverChangesTheMethod(t *testing.T) {
+	l := LoginSteps{Path: "/login", Format: "form", Fields: map[string]string{"u": "{user}", "p": "{password}"}}
+	for _, name := range []string{"_method", "_METHOD", "X-HTTP-Method-Override", "x-http-method", "X-Method-Override", "http_method", "methodOverride", "method_override", "__method", "form[_method]"} {
+		body, _ := l.Body([]byte(`<input type="hidden" name="`+name+`" value="DELETE"><input type="hidden" name="csrf" value="t">`), "ann", "pw")
+		v, _ := url.ParseQuery(string(body))
+		if v.Has(name) || v.Get("csrf") != "t" || v.Get("u") != "ann" {
+			t.Errorf("%s: sent %s", name, body)
+		}
+	}
+	// A plain "method" is dropped only if it names a request method.
+	for value, want := range map[string]bool{"delete": false, "PUT": false, "password": true} {
+		body, _ := l.Body([]byte(`<input type="hidden" name="method" value="`+value+`">`), "ann", "pw")
+		if v, _ := url.ParseQuery(string(body)); v.Has("method") != want {
+			t.Errorf("method=%s: sent %s", value, body)
+		}
 	}
 }

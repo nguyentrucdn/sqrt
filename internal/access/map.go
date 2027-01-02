@@ -54,13 +54,15 @@ type Route struct {
 }
 
 // A Check is how to see whether a change happened: read Path, then look for Field or
-// Text. Allowed is how many more times Text may appear before it counts (default 0).
-// It does not go with Field.
+// Text. Becomes goes with Field: the text, number, true or false that it holds once the
+// change happened. Allowed goes with Text: how many more times it may appear before that
+// counts (default 0).
 type Check struct {
-	Path    string `json:"path"`
-	Field   string `json:"field,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Allowed int    `json:"allowed,omitempty"`
+	Path    string          `json:"path"`
+	Field   string          `json:"field,omitempty"`
+	Becomes json.RawMessage `json:"becomes,omitempty"`
+	Text    string          `json:"text,omitempty"`
+	Allowed int             `json:"allowed,omitempty"`
 }
 
 // A Step is one request of a flow.
@@ -190,7 +192,11 @@ var (
 	inputTag = regexp.MustCompile(`(?is)<input\b[^>]*>`)
 	isHidden = regexp.MustCompile(`(?i)\btype\s*=\s*["']?hidden`)
 	nameOf   = regexp.MustCompile(`(?i)\bname\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	valueOf  = regexp.MustCompile(`(?i)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	// Some frameworks let these fields turn a POST into another method, such as DELETE.
+	override  = regexp.MustCompile(`(?i)(^|[^a-z])_+method([^a-z]|$)|http[-_]?method|method[-_]?override|override[-_]?method`)
+	anyMethod = regexp.MustCompile(`(?i)method`)
+	verb      = regexp.MustCompile(`(?i)^\s*(get|head|post|put|patch|delete|options|trace|connect)\s*$`)
+	valueOf   = regexp.MustCompile(`(?i)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
 func attribute(re *regexp.Regexp, tag string) string {
@@ -215,9 +221,11 @@ func (l LoginSteps) Body(page []byte, user, password string) (body []byte, kind 
 	}
 	v := url.Values{}
 	for _, tag := range inputTag.FindAllString(string(page), 100) {
-		if n := attribute(nameOf, tag); n != "" && isHidden.MatchString(tag) {
-			v.Set(n, attribute(valueOf, tag))
+		n, x := attribute(nameOf, tag), attribute(valueOf, tag)
+		if n == "" || !isHidden.MatchString(tag) || override.MatchString(n) || anyMethod.MatchString(n) && verb.MatchString(x) {
+			continue
 		}
+		v.Set(n, x)
 	}
 	for k, x := range l.Fields {
 		v.Set(k, fill.Replace(x))
@@ -242,9 +250,11 @@ var help = []string{
 	"Optional login: {\"path\": \"/login\", \"format\": \"json\", \"fields\": {\"email\": \"{user}\", \"password\": \"{password}\"}, \"token\": \"name of the token in the answer, if any\"}.",
 	"Optional inputs: [{\"name\": \"q\", \"place\": \"query\"}]. place is query, path, header, cookie, form or json. reads_only: true lets a form or JSON body be tested on a route that does not change data.",
 	"For sqrt test --allow-changes, set result on a route: {\"path\": \"/page\", \"field\": \"role\"}, or text instead of field. It names a page of user A that shows whether the change happened. The changes stay, so use a test database.",
-	"Extra fields: give the route a body and a result whose field is role, isAdmin, is_admin or admin. sqrt adds that field to the body, and user A may gain those rights.",
+	"With field, also set becomes to the value it holds once the change happened: {\"path\": \"/order\", \"field\": \"status\", \"becomes\": \"paid\"}. Without it, a skipped step or a forged webhook is at most LIKELY, because the field may have changed to \"rejected\".",
+	"Reset the test data before each run. A second run without a reset cannot judge these tests, because the page may already show the change.",
+	"Extra fields: give the route a body and a result whose field is role, isAdmin, is_admin or admin. sqrt sends the request twice: first as it is, then with that field added. User A may gain those rights.",
 	"Forged webhooks: set webhook: {\"path\": \"/hook\", \"body\": {}, \"signature_header\": \"X-Signature\"} and result on a route.",
-	"Skipped steps: flows: [{\"name\": \"checkout\", \"steps\": [{\"method\": \"POST\", \"path\": \"/cart\"}, {\"method\": \"POST\", \"path\": \"/pay\"}], \"result\": {...}}]. List at least two steps. sqrt sends only the last one. The flow must start from a clean state: none of its steps done yet for user A, so reset the test data before each run.",
+	"Skipped steps: flows: [{\"name\": \"checkout\", \"steps\": [{\"method\": \"POST\", \"path\": \"/cart\"}, {\"method\": \"POST\", \"path\": \"/pay\"}], \"result\": {...}}]. List at least two steps. sqrt sends only the last one, and it is really sent, also if it is a payment. The flow must start from a clean state: none of its steps done yet for user A, so reset the test data before each run.",
 	"Never write passwords or tokens in this file.",
 }
 
@@ -369,7 +379,25 @@ func checkResult(c Check, where string) error {
 	if c.Field != "" && c.Allowed != 0 {
 		return fmt.Errorf("%s: result allowed counts how often a text appears, so use it with text, not with field", where)
 	}
-	return nil
+	if len(c.Becomes) == 0 {
+		return nil
+	}
+	if c.Field == "" {
+		return fmt.Errorf("%s: result becomes is the new value of a field, so use it with field, not with text", where)
+	}
+	var v any
+	if err := json.Unmarshal(c.Becomes, &v); err != nil {
+		return fmt.Errorf("%s: result becomes: %w", where, err)
+	}
+	switch v := v.(type) {
+	case bool, float64:
+		return nil
+	case string:
+		if strings.TrimSpace(v) != "" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: result becomes must be a text, a number, true or false", where)
 }
 
 // Load reads a map. ok is false if there is none yet.
