@@ -161,16 +161,32 @@ type probe func(ctx context.Context, send Send, s Spot, cb Callback) *model.Find
 // Run tries every probe on one spot. notTested names classes skipped here, with a reason.
 func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Finding, notTested map[string]string) {
 	notTested = map[string]string{}
+	at := model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+	if s.Value != "" && s.In.Place != "path" && len(s.Base.Body) == 0 {
+		s.Base = s.set(s.Value) // the path may come without its example
+	}
+	leaked := false
+	watched := func(ctx context.Context, r Request) Reply {
+		reply := send(ctx, r)
+		if f := errorLeak(reply); f != nil && !leaked {
+			leaked = true
+			if normal := send(ctx, s.Base); normal.Err == nil && errorLeak(normal) == nil { // not a page about errors
+				f.Location = at
+				found = append(found, *f)
+			}
+		}
+		return reply
+	}
 	for _, p := range probes {
 		if ctx.Err() != nil {
 			return found, notTested
 		}
-		if f := p(ctx, send, s, cb); f != nil {
+		if f := p(ctx, watched, s, cb); f != nil {
 			if f.Class == skipClass {
 				notTested[f.ID] = f.Why
 				continue
 			}
-			f.Location = model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+			f.Location = at
 			found = append(found, *f)
 		}
 	}

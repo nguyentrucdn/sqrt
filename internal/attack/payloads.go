@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"math/big"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,42 +22,51 @@ var dbError = regexp.MustCompile(`(?i)sql syntax|sqlstate|unclosed quotation|quo
 // cause an error. With AND, the true form should look like the normal answer and the
 // false form should differ, which an ordinary search term cannot fake.
 func sqlInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.Finding {
-	if e := send(ctx, s.set(s.Value+"'")); dbError.MatchString(bodyText(e)) {
-		return finding("B1", "sql-injection", "Input reaches a database query", model.Likely, model.High,
-			"a database error appeared after a single quote was added to "+s.In.Name,
-			"A database error from added punctuation suggests the input is put straight into a query.",
-			"Use parameters or a query builder, never string building, for database queries.")
-	}
+	quoted := send(ctx, s.set(s.Value+"'"))
 	base := send(ctx, s.Base)
 	pairs := [][2]string{
 		{s.Value + "' AND '1'='1", s.Value + "' AND '1'='2"},
 		{s.Value + " AND 1=1", s.Value + " AND 1=2"},
 		{s.Value + "') AND ('1'='1", s.Value + "') AND ('1'='2"},
+		{s.Value + "%' AND '1'='1' AND '%'='", s.Value + "%' AND '1'='2' AND '%'='"}, // LIKE '%tea%'
 	}
 	for _, p := range pairs {
-		if confirmedTwice(ctx, send, s, p[0], p[1], base) {
+		if followsCondition(ctx, send, s, p[0], p[1], base) {
 			return finding("B1", "sql-injection", "Input reaches a database query", model.Confirmed, model.High,
 				"an always-true condition returned the normal answer, while an always-false one returned a different one",
 				"The input changes which rows a database query returns, so an attacker can read or skip data.",
 				"Use parameters or a query builder, never string building, for database queries.")
 		}
 	}
+	if dbError.MatchString(bodyText(quoted)) {
+		return finding("B1", "sql-injection", "Input reaches a database query", model.Likely, model.High,
+			"a database error appeared after a single quote was added to "+s.In.Name,
+			"A database error from added punctuation suggests the input is put straight into a query.",
+			"Use parameters or a query builder, never string building, for database queries.")
+	}
 	return nil
 }
 
-// confirmedTwice checks, in two separate attempts, that the true condition resembles the
-// normal answer and the false condition diverges from it.
-func confirmedTwice(ctx context.Context, send Send, s Spot, truth, falsehood string, base Reply) bool {
+// followsCondition checks three times that the true condition resembles the normal answer
+// and the false condition diverges from it. The order changes each time, so that servers
+// which take turns are not mistaken for it.
+func followsCondition(ctx context.Context, send Send, s Spot, truth, falsehood string, base Reply) bool {
 	if base.Err != nil || base.Status >= 500 {
 		return false
 	}
-	for range 2 {
-		t := send(ctx, s.set(truth))
-		f := send(ctx, s.set(falsehood))
+	for i := range 3 {
+		var t, f Reply
+		if i%2 == 0 {
+			t, f = send(ctx, s.set(truth)), send(ctx, s.set(falsehood))
+		} else {
+			f, t = send(ctx, s.set(falsehood)), send(ctx, s.set(truth))
+		}
 		if t.Err != nil || f.Err != nil || t.Status >= 500 || f.Status >= 500 {
 			return false
 		}
-		if differs(t, base) || !differs(f, base) {
+		// A small difference counts only if the true condition changes nothing at all.
+		exact := bodyText(t) == bodyText(base) && bodyText(f) != bodyText(base)
+		if differs(t, base) || !differs(f, base) && !exact {
 			return false
 		}
 	}
@@ -145,8 +155,8 @@ func reflectedXSS(ctx context.Context, send Send, s Spot, _ Callback) *model.Fin
 	payload := tag + `"'<svg/onload>`
 	r := send(ctx, s.set(payload))
 	body := bodyText(r)
-	if strings.Contains(hget(r.Headers, "Content-Type"), "json") { // a browser will not run script in JSON
-		return nil
+	if kind := strings.ToLower(hget(r.Headers, "Content-Type")); kind != "" && !strings.Contains(kind, "html") && !strings.Contains(kind, "xml") {
+		return nil // a browser runs script only in a page or in XML, such as an SVG image
 	}
 	if strings.Contains(body, tag+`"'<svg/onload>`) || strings.Contains(body, tag) && strings.Contains(body, "<svg/onload>") {
 		return finding("B4", "reflected-xss", "Input is reflected into the page unescaped", model.Likely, model.Medium,
@@ -163,7 +173,8 @@ func pathTraversal(ctx context.Context, send Send, s Spot, _ Callback) *model.Fi
 	if s.In.Place != "path" && s.In.Place != "query" && s.In.Place != "form" && s.In.Place != "json" {
 		return nil
 	}
-	for _, p := range []string{"../../../../../../etc/passwd", "....//....//....//....//etc/passwd", "..%2f..%2f..%2f..%2f..%2fetc%2fpasswd", "/etc/passwd"} {
+	up := func(step string) string { return strings.Repeat(step, 16) } // going above the top folder is harmless
+	for _, p := range []string{up("../") + "etc/passwd", up("....//") + "etc/passwd", up("..%2f") + "etc%2fpasswd", "/etc/passwd"} {
 		r := send(ctx, s.setFile(p))
 		if line := passwdLine.FindString(bodyText(r)); line != "" && passwdLine.MatchString(bodyText(send(ctx, s.setFile(p)))) {
 			return finding("B6", "path-traversal", "Input chooses which file to read", model.Confirmed, model.High,
@@ -217,7 +228,8 @@ func openRedirect(ctx context.Context, send Send, s Spot, _ Callback) *model.Fin
 		return nil
 	}
 	for _, p := range []string{"http://" + outside + "/", "https://" + outside, "//" + outside} {
-		if loc := redirectTo(send(ctx, s.set(p))); strings.Contains(loc, outside) {
+		loc := redirectTo(send(ctx, s.set(p)))
+		if u, err := url.Parse(loc); err == nil && strings.EqualFold(u.Hostname(), outside) {
 			return finding("B12", "open-redirect", "Input controls where the app redirects", model.Confirmed, model.Medium,
 				"the app redirected to an outside address given in "+s.In.Name+": "+loc,
 				"An attacker can send a visitor a trusted link that redirects to a harmful site.",
