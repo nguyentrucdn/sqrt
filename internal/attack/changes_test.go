@@ -50,7 +50,7 @@ func TestChangedText(t *testing.T) {
 func runChanges(t *testing.T, ch Changes, handle func(Request) Reply) []model.Finding {
 	t.Helper()
 	a := &app{handle: handle, hits: map[string]bool{}}
-	found, _ := RunChanges(context.Background(), a.send, ch)
+	found, _, _ := RunChanges(context.Background(), a.send, ch)
 	return found
 }
 
@@ -187,7 +187,7 @@ func TestAttemptLimit(t *testing.T) {
 	attemptGap = 0
 	defer func() { attemptGap = old }()
 	login := &access.LoginSteps{Path: "/login", Format: "json", Fields: map[string]string{"user": "{user}", "password": "{password}"}}
-	ch := Changes{Login: login, UserB: "ben"}
+	ch := Changes{Login: login, UserA: "ann", UserB: "ben"}
 
 	// Vulnerable: every wrong password is refused the same way, with no lockout.
 	vuln := func(r Request) Reply {
@@ -239,7 +239,7 @@ func TestA6RunsLast(t *testing.T) {
 		},
 		Flows: []access.Flow{{Name: "f", Steps: []access.Step{{Method: "POST", Path: "/checkout/pay"}}, Result: access.Check{Path: "/checkout/status", Field: "status"}}},
 		Login: &access.LoginSteps{Path: "/login", Format: "json", Fields: map[string]string{"user": "{user}", "password": "{password}"}},
-		UserB: "ben",
+		UserA: "ann", UserB: "ben",
 	}
 	RunChanges(context.Background(), (&app{handle: handle}).send, ch)
 	firstLogin := -1

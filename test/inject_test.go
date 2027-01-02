@@ -184,7 +184,7 @@ func TestChangeTestsOnRealApp(t *testing.T) {
 		}
 		ch := attack.Changes{
 			AuthA: map[string]string{"Authorization": "Bearer " + validJWT()},
-			Login: login, UserB: "ben",
+			Login: login, UserA: "ann", UserB: "ben",
 			Routes: []access.Route{
 				{Method: "POST", Path: "/settings/update", Body: raw(`{"name":"Ann"}`), Result: &access.Check{Path: "/settings", Field: "role"}},
 				{Method: "POST", Path: "/webhook/pay", Webhook: &access.Webhook{Path: "/webhook/pay", Body: raw(`{"amount":1}`), SignatureHeader: "X-Signature"}, Result: &access.Check{Path: "/webhook/status", Field: "status"}},
@@ -194,7 +194,7 @@ func TestChangeTestsOnRealApp(t *testing.T) {
 				{Method: "POST", Path: "/checkout/pay"}},
 				Result: access.Check{Path: "/checkout/status", Field: "status"}}},
 		}
-		found, _ := attack.RunChanges(ctx, send, ch)
+		found, _, _ := attack.RunChanges(ctx, send, ch)
 		want := vulnerable == "1"
 		for _, class := range []string{"A5", "A10", "H3", "A6"} {
 			if got := hasClass(found, class); got != want {
