@@ -22,6 +22,9 @@ import (
 // ErrUnavailable means that the program was not run, because it could not be sealed.
 var ErrUnavailable = errors.New("the program could not be sealed, so it was not run")
 
+// maxTimeout is the longest that one run may take.
+const maxTimeout = time.Hour
+
 // sandboxExec is part of macOS. Tests replace it.
 var sandboxExec = "/usr/bin/sandbox-exec"
 
@@ -32,9 +35,16 @@ var sandboxExec = "/usr/bin/sandbox-exec"
 //
 // process-info must be denied by name: "deny default" still lets a program read the
 // arguments and environment of the user's other programs, which may hold keys.
+//
+// System V shared memory, semaphores and queues outlive the program. Neither "deny
+// default" nor "deny ipc-sysv*" stops a program from making new ones, so the system calls
+// for that are denied. Signals to other programs need no rule: "deny default" covers them.
 const profile = `(version 1)
 (deny default)
 (deny process-info*)
+(deny syscall-unix (syscall-number
+  SYS_shmget SYS_semget SYS_msgget
+  SYS_shmsys SYS_semsys SYS_msgsys))
 (allow process-exec (literal (param "PROGRAM")))
 (allow file-read*
   (literal (param "PROGRAM"))
@@ -59,8 +69,8 @@ type Job struct {
 	Args      []string          // may name Files by their relative paths
 	Port      int               // the only port it may connect to, on 127.0.0.1. It must be open
 	Files     map[string][]byte // put in the program's folder before it starts, by plain name
-	Timeout   time.Duration
-	MaxOutput int // bytes of stdout, and of stderr
+	Timeout   time.Duration     // at most an hour
+	MaxOutput int               // bytes of stdout, and of stderr
 }
 
 // Output is what the program produced. A non-zero exit code is not an error.
@@ -70,15 +80,15 @@ type Output struct {
 }
 
 // Run proves the seal and then runs the program in it, in an empty folder that is
-// also its home, and that is removed at the end.
-func Run(ctx context.Context, j Job) (Output, error) {
+// also its home, and that is removed at the end. It is an error if that fails.
+func Run(ctx context.Context, j Job) (out Output, err error) {
 	if runtime.GOOS != "darwin" {
 		return Output{}, fmt.Errorf("%w: sealing is only available on macOS, because it has not been tested on %s", ErrUnavailable, runtime.GOOS)
 	}
 	if info, err := os.Stat(sandboxExec); err != nil || !info.Mode().IsRegular() {
 		return Output{}, fmt.Errorf("%w: %s is missing", ErrUnavailable, sandboxExec)
 	}
-	if j.Port < 1 || j.Port > 65535 || j.Timeout <= 0 || j.MaxOutput <= 0 {
+	if j.Port < 1 || j.Port > 65535 || j.Timeout <= 0 || j.Timeout > maxTimeout || j.MaxOutput <= 0 {
 		return Output{}, fmt.Errorf("%w: the port and the limits must be set", ErrUnavailable)
 	}
 	program, err := filepath.EvalSymlinks(j.Program)
@@ -88,6 +98,7 @@ func Run(ctx context.Context, j Job) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
+	removeOld(clock(), os.Getuid())
 	if err := selfTest(ctx, j.Port); err != nil {
 		if ctx.Err() != nil {
 			return Output{}, ctx.Err()
@@ -98,7 +109,7 @@ func Run(ctx context.Context, j Job) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	defer remove()
+	defer func() { err = errors.Join(err, remove()) }()
 	for name, b := range j.Files {
 		if name != filepath.Base(name) || !filepath.IsLocal(name) || name == "." {
 			return Output{}, fmt.Errorf("%q is not a plain file name", name)
@@ -110,24 +121,9 @@ func Run(ctx context.Context, j Job) (Output, error) {
 	return sealed(ctx, work, program, j.Args, j.Port, j.Timeout, j.MaxOutput)
 }
 
-// folder makes an empty folder. The sandbox compares real paths, so links are resolved.
-func folder() (dir string, remove func(), err error) {
-	dir, err = os.MkdirTemp("", "sqrt-sealed-")
-	if err != nil {
-		return "", nil, err
-	}
-	remove = func() { os.RemoveAll(dir) }
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		remove()
-		return "", nil, err
-	}
-	return real, remove, nil
-}
-
 // selfTest proves the seal with programs that come with macOS: it must allow the
 // port and the work folder, and block another open port and the user's home folder.
-func selfTest(ctx context.Context, port int) error {
+func selfTest(ctx context.Context, port int) (err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("the self-test needs the home folder: %w", err)
@@ -147,7 +143,7 @@ func selfTest(ctx context.Context, port int) error {
 	if err != nil {
 		return err
 	}
-	defer remove()
+	defer func() { err = errors.Join(err, remove()) }()
 	try := func(program string, args ...string) (Output, error) {
 		return sealed(ctx, work, program, args, port, 10*time.Second, 1<<20)
 	}
