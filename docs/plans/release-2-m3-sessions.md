@@ -52,6 +52,15 @@ func LoginDetail(ctx, c, a, l) (headers map[string]string, setCookies []string, 
 - A route is tested for these only when A's answer differs from a stranger's. This avoids guessing at "private" for public routes and prevents false bypass findings.
 - Token tests apply only when A's credential is a JWT (three base64url parts). Opaque tokens get a note.
 
+## Review result
+
+An independent review found 1 important and 2 minor problems, all fixed with a test that failed first:
+
+- **Important:** the "damaged signature" token variant flipped the last base64 character, which for about 6% of signatures changes nothing once decoded. A signature-verifying app could then be wrongly flagged. The variant now flips a decoded byte, so the change is always real.
+- **Minor:** cookie-flag and secret-in-answer checks no longer flag CSRF tokens, which are meant to be readable.
+
+The reviewer confirmed the anonymous baseline sends no credentials, tampered tokens are never validly signed, CORS checks send nothing to the foreign origin, and only GET and HEAD are used.
+
 ## Review focus
 
 1. A false CONFIRMED bypass or token flaw: a public route, a catch-all page, or an app that ignores the credential.

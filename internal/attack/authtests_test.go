@@ -148,3 +148,52 @@ func TestSecretAndErrorScans(t *testing.T) {
 		t.Error("ordinary page flagged as a leak")
 	}
 }
+
+// An app that truly verifies the signature (decoding the bytes) must never be flagged,
+// even when the signature's last base64 character carries discarded bits.
+func TestSignatureVerifyingAppNotFlagged(t *testing.T) {
+	var sig [32]byte // all zero: its base64url form ends in 'A'
+	good := jwt(`{"alg":"HS256","typ":"JWT"}`, `{"user":"ann"}`, base64.RawURLEncoding.EncodeToString(sig[:]))
+	private := strings.Repeat("your private profile ", 20)
+	app := func(r Request) Reply {
+		parts := strings.Split(bearerOf(r), ".")
+		if len(parts) != 3 || payloadUser(bearerOf(r)) != "ann" {
+			return html(401, "log in")
+		}
+		got, err := base64.RawURLEncoding.DecodeString(parts[2])
+		// Real verification compares the signature bytes, and requires alg != none.
+		if err != nil || len(got) != 32 || string(got) != string(sig[:]) {
+			return html(401, "bad signature")
+		}
+		hdr, _ := base64.RawURLEncoding.DecodeString(parts[0])
+		if strings.Contains(string(hdr), `"none"`) {
+			return html(401, "alg none refused")
+		}
+		return html(200, private)
+	}
+	auth := Auth{Headers: map[string]string{"Authorization": "Bearer " + good}}
+	if found := runAuth(t, auth, meRoute, app); has(found, "A7") != "" {
+		t.Errorf("a signature-verifying app was wrongly flagged: %q", ids(found))
+	}
+}
+
+func TestCookieAndSecretNoise(t *testing.T) {
+	// CSRF cookies are meant to be readable by script; do not flag them.
+	if cookieFlags([]string{"XSRF-TOKEN=abc; Path=/"}) != nil {
+		t.Error("XSRF-TOKEN flagged")
+	}
+	if cookieFlags([]string{"csrf_token=abc; Path=/"}) != nil {
+		t.Error("csrf_token flagged")
+	}
+	// A real session cookie without flags is still flagged.
+	if cookieFlags([]string{"JSESSIONID=abc; Path=/"}) == nil {
+		t.Error("JSESSIONID not flagged")
+	}
+	// A CSRF token field in an answer is not a secret leak.
+	if secretFields(html(200, `{"csrf_token":"abcdef123456","user":"ann"}`)) != nil {
+		t.Error("csrf_token field flagged as a secret")
+	}
+	if secretFields(html(200, `{"access_token":"sk-abcdef123456"}`)) == nil {
+		t.Error("access_token not noticed")
+	}
+}

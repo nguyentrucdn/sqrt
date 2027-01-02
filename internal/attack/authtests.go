@@ -176,15 +176,12 @@ func jwtVariants(parts []string) []string {
 			out = append(out, none+"."+parts[1]+".", none+"."+parts[1]+"."+parts[2])
 		}
 	}
-	// signature removed, and signature damaged
+	// signature removed, and signature damaged (flip a decoded byte, so the change is
+	// real and not lost in base64 padding bits)
 	out = append(out, parts[0]+"."+parts[1]+".")
-	sig := parts[2]
-	if len(sig) > 0 {
-		last := "A"
-		if sig[len(sig)-1] == 'A' {
-			last = "B"
-		}
-		out = append(out, parts[0]+"."+parts[1]+"."+sig[:len(sig)-1]+last)
+	if raw, err := base64.RawURLEncoding.DecodeString(parts[2]); err == nil && len(raw) > 0 {
+		raw[0] ^= 0xff
+		out = append(out, parts[0]+"."+parts[1]+"."+base64.RawURLEncoding.EncodeToString(raw))
 	}
 	return out
 }
@@ -239,11 +236,19 @@ func cookieFlags(setCookies []string) *model.Finding {
 	return nil
 }
 
-var sessionName = regexp.MustCompile(`(?i)sess|sid|auth|token|jwt|login|sso`)
+var (
+	sessionName = regexp.MustCompile(`(?i)sess|sid|jsessionid|phpsessid|connect\.sid|jwt|^auth$|auth[_-]?(token|session|cookie)|login`)
+	csrfName    = regexp.MustCompile(`(?i)csrf|xsrf|authenticity`)
+)
 
-func looksLikeSession(name string) bool { return sessionName.MatchString(strings.TrimSpace(name)) }
+// looksLikeSession reports a name that holds a login session, not a CSRF token a page
+// must read.
+func looksLikeSession(name string) bool {
+	name = strings.TrimSpace(name)
+	return sessionName.MatchString(name) && !csrfName.MatchString(name)
+}
 
-var secretShape = regexp.MustCompile(`(?i)("(?:password|passwd|pwd|secret|api[_-]?key|private[_-]?key|token|ssn|card)"\s*:\s*"[^"]{6,})|(-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
+var secretShape = regexp.MustCompile(`(?i)("(?:password|passwd|pwd|secret|api[_-]?key|private[_-]?key|access[_-]?token|refresh[_-]?token|ssn)"\s*:\s*"[^"]{6,})|(-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
 
 func secretFields(valid Reply) *model.Finding {
 	if secretShape.MatchString(bodyText(valid)) {
