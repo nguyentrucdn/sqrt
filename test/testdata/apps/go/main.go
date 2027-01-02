@@ -198,5 +198,21 @@ func main() {
 		w.Write([]byte(private))
 	})
 
+	// C3/C1: sensitive files the vulnerable app leaves reachable.
+	http.HandleFunc("GET /.git/config", func(w http.ResponseWriter, r *http.Request) {
+		if !bad {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = git@example.com:shop.git\n"))
+	})
+	http.HandleFunc("GET /debug/vars", func(w http.ResponseWriter, r *http.Request) {
+		if !bad {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"cmdline":["/app/shop"],"memstats":{"Alloc":12345}}`))
+	})
+
 	http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil)
 }

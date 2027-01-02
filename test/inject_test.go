@@ -141,3 +141,25 @@ func TestSessionTestsOnRealApp(t *testing.T) {
 		}
 	}
 }
+
+// TestExposureOnRealApp proves the exposed-file checks against the Go sample.
+func TestExposureOnRealApp(t *testing.T) {
+	for _, vulnerable := range []string{"1", "0"} {
+		address := startGo(t, vulnerable)
+		client, err := guard.Local("http://" + address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.QuickForTest(client)
+		ctx := context.Background()
+		send := func(ctx context.Context, r attack.Request) attack.Reply {
+			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
+			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
+		}
+		found, _ := attack.RunExposure(ctx, send)
+		git, debug := hasClass(found, "C3"), hasClass(found, "C1")
+		if want := vulnerable == "1"; git != want || debug != want {
+			t.Errorf("vulnerable=%s: git=%v debug=%v (%+v)", vulnerable, git, debug, found)
+		}
+	}
+}

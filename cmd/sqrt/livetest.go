@@ -176,6 +176,13 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 		for at, why := range authNot {
 			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
 		}
+		exFound, exNot := attack.RunExposure(ctx, sender(false))
+		for _, f := range exFound {
+			out.AddFinding(f)
+		}
+		for at, why := range exNot {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
+		}
 	}
 	detail := fmt.Sprintf("tested %d inputs on %d routes", tested, routes)
 	if err := c.client.Stopped(); err != nil {
