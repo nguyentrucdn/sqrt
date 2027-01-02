@@ -197,3 +197,33 @@ func TestCookieAndSecretNoise(t *testing.T) {
 		t.Error("access_token not noticed")
 	}
 }
+
+// A public page is not private because a stranger was once told to slow down.
+func TestBusyAnswersProveNothing(t *testing.T) {
+	for _, status := range []int{429, 500, 503} {
+		strangers := 0
+		busy := func(r Request) Reply {
+			if r.Headers["Authorization"] == "" {
+				if strangers++; strangers == 1 {
+					return html(status, "later")
+				}
+			}
+			return html(200, strings.Repeat("a page for everyone ", 20))
+		}
+		auth := Auth{Headers: map[string]string{"Authorization": "Bearer " + jwt(`{"alg":"HS256"}`, `{"user":"ann"}`, "goodsig1")}}
+		if found := runAuth(t, auth, meRoute, busy); len(found) != 0 {
+			t.Errorf("%d: %q", status, ids(found))
+		}
+	}
+	// A stranger who is refused only for a moment, with an ordinary status.
+	n := 0
+	once := func(r Request) Reply {
+		if n++; n == 2 {
+			return html(403, "no")
+		}
+		return html(200, strings.Repeat("a page for everyone ", 20))
+	}
+	if found := runAuth(t, Auth{Headers: map[string]string{"Authorization": "Bearer t"}}, meRoute, once); has(found, "A4") != "" {
+		t.Errorf("one refusal: %q", ids(found))
+	}
+}

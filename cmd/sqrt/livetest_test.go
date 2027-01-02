@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"sqrt/internal/source"
@@ -70,5 +71,51 @@ func TestTestCommandSkipsWritingRoutes(t *testing.T) {
 func TestTestCommandNeedsApp(t *testing.T) {
 	if code, _, e := runTest(t, "", "", false, "--url", "http://localhost:3000"); code != 2 || !strings.Contains(e, "--app") {
 		t.Errorf("%d %s", code, e)
+	}
+}
+
+// Opening some addresses changes something. The design says they are never opened.
+func TestTestCommandLeavesActionsAlone(t *testing.T) {
+	var mu sync.Mutex
+	opened := map[string]int{}
+	cookies := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		opened[r.URL.Path]++
+		if r.URL.Path == "/list" && strings.Contains(r.Header.Get("Cookie"), "theme=") && strings.Contains(r.Header.Get("Cookie"), "sid=ann") {
+			cookies++
+		}
+		if r.Header.Get("Cookie") == "" {
+			w.WriteHeader(401)
+			return
+		}
+		fmt.Fprint(w, strings.Repeat("private page ", 20))
+	}))
+	defer s.Close()
+	t.Setenv("SQRT_A_COOKIE", "sid=ann")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "sqrt-access.json"), []byte(`{"routes": [
+		{"method": "GET", "path": "/logout", "who": "login", "inputs": [{"name": "next", "place": "query"}]},
+		{"method": "GET", "path": "/account/delete/{id}", "who": "owner", "example": "/account/delete/7"},
+		{"method": "GET", "path": "/do/{what}", "who": "login", "example": "/do/cancel"},
+		{"method": "GET", "path": "/list", "who": "login", "inputs": [{"name": "theme", "place": "cookie", "example": "dark"}]},
+		{"method": "GET", "path": "/other", "who": "login", "inputs": [{"name": "q", "place": "query"}]}]}`), 0o644)
+	_, out, _ := runTest(t, dir, "", false, "--app", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1")
+	for p, n := range opened {
+		if strings.Contains(p, "logout") || strings.Contains(p, "delete") || strings.Contains(p, "cancel") {
+			t.Errorf("%s was opened %d times", p, n)
+		}
+	}
+	if strings.Count(out, "opening it changes something") != 3 {
+		t.Errorf("skipped routes must be named: %s", out)
+	}
+	if cookies == 0 {
+		t.Error("testing a cookie lost the login cookie")
+	}
+	clear(opened)
+	runTest(t, dir, "", false, "--app", dir, "--url", s.URL, "--confirm-test-server", "127.0.0.1", "--only", "GET /other")
+	if opened["/list"] != 0 || opened["/.env"] != 0 || opened["/other"] == 0 {
+		t.Errorf("--only opened %v", opened)
 	}
 }

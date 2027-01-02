@@ -56,7 +56,12 @@ func RunAuth(ctx context.Context, send Send, auth Auth, routes []access.Route) (
 		req := Request{Method: r.Method, Path: path, Headers: map[string]string{}}
 		valid := send(ctx, withHeaders(req, auth.Headers))
 		anon := send(ctx, req)
-		if !needsLogin(valid, anon) {
+		anon2 := send(ctx, req)
+		if busy(anon) || busy(anon2) {
+			notTested[at] = "a stranger was rate-limited or the app errored, so a baseline could not be set"
+			continue
+		}
+		if !needsLogin(valid, anon) || !differs(valid, anon2) {
 			notTested[at] = "user A and a stranger get the same answer, so there is nothing to prove here"
 			continue
 		}
@@ -86,14 +91,17 @@ func withHeaders(r Request, h map[string]string) Request {
 	return out
 }
 
+// busy reports an answer that says the app is overloaded or broke, not what a user sees.
+func busy(r Reply) bool { return r.Err != nil || r.Status == 429 || r.Status >= 500 }
+
 // needsLogin reports that user A sees a successful answer a stranger does not.
 func needsLogin(valid, anon Reply) bool {
-	return valid.Err == nil && valid.Status >= 200 && valid.Status < 300 && differs(valid, anon)
+	return valid.Err == nil && valid.Status >= 200 && valid.Status < 300 && !busy(anon) && differs(valid, anon)
 }
 
 // accepted reports that a credential's answer looks like A's and unlike a stranger's.
 func accepted(bad, valid, anon Reply) bool {
-	return bad.Err == nil && bad.Status >= 200 && bad.Status < 300 && !differs(bad, valid) && differs(bad, anon)
+	return !busy(bad) && bad.Status >= 200 && bad.Status < 300 && !differs(bad, valid) && differs(bad, anon)
 }
 
 // acceptedTwice repeats the request to be sure.

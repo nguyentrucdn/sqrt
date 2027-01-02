@@ -54,6 +54,10 @@ var (
 	parts = regexp.MustCompile(`[/_.-]+`)
 )
 
+// NamesAction reports that a path's name suggests opening it changes something, so it
+// should not be probed by default.
+func NamesAction(p string) bool { return risky(p) }
+
 // risky reports whether a path names an action. Some apps act on ordinary page views.
 func risky(p string) bool {
 	p, _, _ = strings.Cut(p, "?")

@@ -102,7 +102,7 @@ The first run writes `sqrt-access.json`: the routes it found and a guess of who 
 
 ## Send harmless attacks to your own app
 
-`sqrt test` sends harmless attacks to a running app you control, and reports what it can prove: database, command and template injection, path traversal and server-side requests; login checks that can be skipped, tokens whose signature is not checked, session cookies missing protections, and data shared with other websites.
+`sqrt test` sends harmless attacks to a running app you control, and reports what it can prove: database, command and template injection, path traversal and server-side requests; login checks that can be skipped, tokens whose signature is not checked, session cookies missing protections, data shared with other websites, and sensitive files left public such as `.git` and `.env`.
 
 ```
 export SQRT_A_TOKEN=...                       # optional, for routes behind a login
