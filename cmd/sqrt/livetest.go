@@ -1,0 +1,181 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"sqrt/internal/access"
+	"sqrt/internal/attack"
+	"sqrt/internal/core"
+	"sqrt/internal/guard"
+	"sqrt/internal/model"
+	"sqrt/internal/probe"
+	"sqrt/internal/report"
+	"sqrt/internal/source"
+)
+
+const attackMaxBody = 5 << 20
+
+// testApp sends harmless attacks to a running app and proves injection flaws.
+func (a app) testApp(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
+	o, err := parse("test", args)
+	if err != nil {
+		return exitFailed, err
+	}
+	address, err := guard.ParseAddress(o.url)
+	if err != nil {
+		return exitFailed, usageError("give the app's address with --url, such as --url http://localhost:3000: " + err.Error())
+	}
+	s, err := (source.Folder{}).Acquire(ctx, o.app, nil)
+	if err != nil {
+		return exitFailed, err
+	}
+	say := func(format string, args ...any) { fmt.Fprintln(stderr, report.Clean(fmt.Sprintf(format, args...))) }
+	file := filepath.Join(s.Root, access.FileName)
+	m, ok, err := access.Load(file)
+	if err != nil {
+		return exitFailed, err
+	}
+	if !ok || o.refresh {
+		if err := a.findRoutes(ctx, o, s, &m, say, stderr); err != nil {
+			return exitFailed, err
+		}
+		if err := m.Save(file); err != nil {
+			return exitFailed, err
+		}
+		say("Wrote %s. Check the routes and their inputs, add any that are missing, then run the test again.", file)
+		return exitOK, nil
+	}
+
+	client, err := a.reach(ctx, address, o, stderr)
+	if err != nil {
+		return exitFailed, err
+	}
+	headers, err := probe.Login(ctx, client, testUser("A"), m.Login)
+	if err != nil {
+		return exitFailed, err
+	}
+
+	var cb attack.Callback
+	if address.Local {
+		l, err := guard.Listen(ctx)
+		if err != nil {
+			return exitFailed, err
+		}
+		defer l.Close()
+		cb = l
+	}
+
+	t := &model.Snapshot{Root: s.Root, Target: model.Target{Raw: short(address), Kind: "running app", Name: s.Target.Name}}
+	check := attackTest{client: client, headers: headers, m: m, cb: cb, only: o.only, log: func(s string) { say("%s", s) }}
+	r := core.Scan(ctx, t, model.Own, map[string]core.Check{"injection tests": check})
+	r.Tools = map[string]string{"sqrt": version}
+	if err := write(r, o, stdout); err != nil {
+		return exitFailed, err
+	}
+	return exitCode(r, model.Level(strings.ToUpper(o.failOn))), nil
+}
+
+type attackTest struct {
+	client  *guard.AppClient
+	headers map[string]string
+	m       access.Map
+	cb      attack.Callback
+	only    string
+	log     func(string)
+}
+
+func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, out model.Sink) error {
+	send := func(ctx context.Context, r attack.Request) attack.Reply {
+		h := map[string]string{}
+		for k, v := range c.headers {
+			h[k] = v
+		}
+		for k, v := range r.Headers {
+			h[k] = v
+		}
+		if r.Kind != "" {
+			h["Content-Type"] = r.Kind
+		}
+		start := time.Now()
+		reply, err := c.client.Send(ctx, r.Method, r.Path, h, r.Body, attackMaxBody)
+		took := time.Since(start)
+		path, _, _ := strings.Cut(r.Path, "?")
+		c.log(fmt.Sprintf("%-5s %s: %d", r.Method, path, reply.Status))
+		return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: took, Err: err}
+	}
+
+	tested, routes := 0, 0
+	for _, r := range c.m.Routes {
+		if c.client.Stopped() != nil || ctx.Err() != nil {
+			break
+		}
+		if c.only != "" && !strings.EqualFold(c.only, r.Method+" "+r.Path) {
+			continue
+		}
+		if r.Method != "GET" && r.Method != "HEAD" && !r.ReadsOnly {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
+				Detail: r.Method + " " + r.Path + ": a request that may change data. Add \"reads_only\": true if it only reads, or wait for change tests"})
+			continue
+		}
+		path, vals, okPath := r.Concrete()
+		if !okPath {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
+				Detail: r.Method + " " + r.Path + ": set example to a full path, so its parameters can be filled"})
+			continue
+		}
+		inputs := r.ReadInputs()
+		if len(inputs) == 0 {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
+				Detail: r.Method + " " + r.Path + ": no inputs listed. Add inputs to " + access.FileName})
+			continue
+		}
+		routes++
+		base := attack.Request{Method: r.Method, Path: path, Headers: map[string]string{}}
+		for _, in := range inputs {
+			if c.client.Stopped() != nil || ctx.Err() != nil {
+				break
+			}
+			value := in.Example
+			switch {
+			case in.Place == "path":
+				value = vals[in.Name]
+			case in.Place == "query" && value == "":
+				if _, raw, ok := strings.Cut(path, "?"); ok {
+					q, _ := url.ParseQuery(raw)
+					value = q.Get(in.Name)
+				}
+			}
+			cb := c.cb
+			found, not := attack.Run(ctx, send, attack.Spot{Base: base, In: in, Value: value}, cb)
+			for _, f := range found {
+				out.AddFinding(f)
+			}
+			for _, why := range not {
+				out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: r.Method + " " + r.Path + " (" + in.Name + "): " + why})
+			}
+			tested++
+		}
+	}
+	detail := fmt.Sprintf("tested %d inputs on %d routes", tested, routes)
+	if err := c.client.Stopped(); err != nil {
+		out.AddCoverage(model.Coverage{Part: "injection tests", Status: model.Failed, Required: true, Detail: "stopped early: " + strings.TrimPrefix(err.Error(), guard.ErrStopped.Error()+": ") + "; " + detail})
+		return nil
+	}
+	if ctx.Err() != nil {
+		out.AddCoverage(model.Coverage{Part: "injection tests", Status: model.Failed, Required: true, Detail: "interrupted; " + detail})
+		return nil
+	}
+	status := model.Completed
+	if tested == 0 {
+		status = model.Failed
+		detail = "no input could be tested. Add routes and inputs to " + access.FileName
+	}
+	out.AddCoverage(model.Coverage{Part: "injection tests", Status: status, Required: true, Detail: detail})
+	return nil
+}

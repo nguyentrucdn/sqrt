@@ -6,7 +6,6 @@ package attack
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -28,7 +27,7 @@ type Request struct {
 // Reply is its answer.
 type Reply struct {
 	Status  int
-	Headers http.Header
+	Headers map[string][]string
 	Body    []byte
 	Took    time.Duration
 	Err     error
@@ -158,6 +157,16 @@ const skipClass = "skip"
 func skip(id, why string) *model.Finding { return &model.Finding{Class: skipClass, ID: id, Why: why} }
 
 var probes = []probe{sqlInjection, commandInjection, templateInjection, reflectedXSS, pathTraversal, serverSideRequest, headerInjection, openRedirect}
+
+// hget returns a response header, matching the name without regard to case.
+func hget(h map[string][]string, key string) string {
+	for k, v := range h {
+		if strings.EqualFold(k, key) && len(v) > 0 {
+			return v[0]
+		}
+	}
+	return ""
+}
 
 // bodyText returns the answer's body as a string, for matching.
 func bodyText(r Reply) string { return string(r.Body) }

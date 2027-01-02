@@ -252,3 +252,26 @@ func names(in []Input) string {
 	slices.Sort(s)
 	return strings.Join(s, " ")
 }
+
+func TestConcrete(t *testing.T) {
+	for _, c := range []struct {
+		path, example, wantPath, wantVals string
+		ok                                bool
+	}{
+		{"/orders/{id}", "/orders/17", "/orders/17", "id=17", true},
+		{"/u/{uid}/note/{nid}", "/u/5/note/9", "/u/5/note/9", "nid=9 uid=5", true},
+		{"/health", "", "/health", "", true},
+		{"/orders/{id}", "", "", "", false},
+	} {
+		r := Route{Method: "GET", Path: c.path, Example: c.example}
+		path, vals, ok := r.Concrete()
+		got := []string{}
+		for k, v := range vals {
+			got = append(got, k+"="+v)
+		}
+		slices.Sort(got)
+		if ok != c.ok || (ok && (path != c.wantPath || strings.Join(got, " ") != c.wantVals)) {
+			t.Errorf("%s / %s: %q %v %v", c.path, c.example, path, got, ok)
+		}
+	}
+}

@@ -100,6 +100,35 @@ func (r Route) readInputs() []Input {
 	return out
 }
 
+// Concrete returns a path that can be requested and the value of each path input.
+// ok is false when the path has parameters but no example to fill them.
+func (r Route) Concrete() (path string, values map[string]string, ok bool) {
+	values = map[string]string{}
+	if !parameter.MatchString(r.Path) {
+		return r.Path, values, true
+	}
+	if r.Example == "" {
+		return "", nil, false
+	}
+	tmpl := strings.Split(r.Path, "/")
+	exClean, _, _ := strings.Cut(r.Example, "?")
+	ex := strings.Split(exClean, "/")
+	if len(tmpl) != len(ex) {
+		return r.Example, values, true // shapes differ; still usable, names unknown
+	}
+	for i, seg := range tmpl {
+		if m := parameter.FindStringSubmatch(seg); m != nil && seg == m[0] {
+			if v, err := url.PathUnescape(ex[i]); err == nil {
+				values[strings.Trim(seg, "{}")] = v
+			}
+		}
+	}
+	return r.Example, values, true
+}
+
+// ReadInputsExported lists the inputs a read-only run may test.
+func (r Route) ReadInputs() []Input { return r.readInputs() }
+
 // Key identifies a route, whatever its parameters are called.
 func (r Route) Key() string { return r.Method + " " + parameter.ReplaceAllString(r.Path, "{}") }
 

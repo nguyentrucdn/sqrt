@@ -100,6 +100,23 @@ The first run writes `sqrt-access.json`: the routes it found and a guess of who 
 - `checks_found` in the map is a hint, not proof that a check works.
 - Every route in the map that could not be tested is listed with the reason. That does not mean it is fine.
 
+## Send harmless attacks to your own app
+
+`sqrt test` sends harmless attacks to a running app you control, and reports what it can prove: database, command and template injection, path traversal, server-side requests, header injection and open redirects.
+
+```
+export SQRT_A_TOKEN=...                       # optional, for routes behind a login
+./bin/sqrt test --app ./my-app --url http://localhost:3000
+```
+
+The first run writes `sqrt-access.json` with the routes and the inputs it found. Check it, add any inputs that are missing, then run again.
+
+- It proves a server you control the same way as the access test: on this computer it asks once; on a test server you place a proof file. It keeps the same speed and request limits.
+- By default it sends only page reads (GET and HEAD). A request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`, because a body can change data. Attacks that change data wait for a later version.
+- A finding is **CONFIRMED** only when the attack is proved, such as a calculation the app ran or a system file it returned, seen twice. Otherwise it is **LIKELY**. Reflected cross-site scripting stays LIKELY, because no browser is used.
+- Server-side request tests work only for an app on this computer, which can call back to sqrt. On a server they are listed as not tested.
+- Every input and route that could not be tested is listed with the reason. Use `--only "GET /path"` to test one route.
+
 ## How it protects you
 
 - It never runs the target's code and never calls `npm` or `pip`.

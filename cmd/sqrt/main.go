@@ -43,6 +43,7 @@ var version = "0.1.0-dev"
 const usage = `Usage:
   sqrt scan <target> [options]   check an app
   sqrt access <folder> --url URL test whether users of your running app can see each other's data
+  sqrt test --app <folder> --url URL send harmless attacks to your running app to prove injection flaws
   sqrt setup                     install the scanning engines
   sqrt setup --offline           download lists of known flaws (about 320 MB), to scan without internet
   sqrt setup --ai SERVICE        let an AI review code too (optional)
@@ -181,6 +182,8 @@ func (a app) run(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		code, err = a.scan(ctx, args, stdout, stderr)
 	case "access":
 		code, err = a.access(ctx, args, stdout, stderr)
+	case "test":
+		code, err = a.testApp(ctx, args, stdout, stderr)
 	case "setup":
 		err = a.setup(ctx, args, stdout)
 	case "version", "--version":
@@ -209,7 +212,7 @@ type usageError string
 func (e usageError) Error() string { return string(e) }
 
 type options struct {
-	target, mode, failOn, format, output, ai, url, confirm string
+	target, mode, failOn, format, output, ai, url, confirm, app, only string
 
 	refresh, writes bool
 	offline         bool
@@ -228,6 +231,12 @@ func parse(command string, args []string) (options, error) {
 		fs.StringVar(&o.confirm, "confirm-test-server", "", "")
 		fs.BoolVar(&o.refresh, "refresh", false, "")
 		fs.BoolVar(&o.writes, "allow-writes", false, "")
+	} else if command == "test" {
+		fs.StringVar(&o.url, "url", "", "")
+		fs.StringVar(&o.confirm, "confirm-test-server", "", "")
+		fs.StringVar(&o.app, "app", "", "")
+		fs.StringVar(&o.only, "only", "", "")
+		fs.BoolVar(&o.refresh, "refresh", false, "")
 	} else {
 		fs.StringVar(&o.mode, "mode", "", "")
 		fs.BoolVar(&o.offline, "offline", false, "")
@@ -249,10 +258,24 @@ func parse(command string, args []string) (options, error) {
 			targets, args = append(targets, args[0]), args[1:]
 		}
 	}
-	if len(targets) != 1 {
-		return o, usageError("give one target")
+	if command == "test" {
+		if len(targets) == 1 && o.app == "" {
+			o.app = targets[0] // allow "sqrt test FOLDER --url ..."
+			targets = nil
+		}
+		if len(targets) != 0 {
+			return o, usageError("give the app with --app FOLDER")
+		}
+		if o.app == "" {
+			return o, usageError("give the app folder with --app FOLDER")
+		}
+		o.target = o.app
+	} else {
+		if len(targets) != 1 {
+			return o, usageError("give one target")
+		}
+		o.target = targets[0]
 	}
-	o.target = targets[0]
 	for _, c := range []struct {
 		name, value string
 		allowed     []string

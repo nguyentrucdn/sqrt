@@ -97,10 +97,7 @@ func reflectedXSS(ctx context.Context, send Send, s Spot, _ Callback) *model.Fin
 	payload := tag + `"'<svg/onload>`
 	r := send(ctx, s.set(payload))
 	body := bodyText(r)
-	ct := ""
-	if r.Headers != nil {
-		ct = r.Headers.Get("Content-Type")
-	}
+	ct := hget(r.Headers, "Content-Type")
 	if strings.Contains(ct, "json") { // a browser will not run script in JSON
 		return nil
 	}
@@ -162,7 +159,7 @@ func serverSideRequest(ctx context.Context, send Send, s Spot, cb Callback) *mod
 func headerInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.Finding {
 	tag := "X-Sqrt-" + strings.ToLower(rand.Text()[:6])
 	r := send(ctx, s.set(s.Value+"\r\n"+tag+": 91"))
-	if r.Headers != nil && r.Headers.Get(tag) == "91" {
+	if hget(r.Headers, tag) == "91" {
 		return finding("B10", "header-injection", "Input can add response headers", model.Confirmed, model.High,
 			"a header given inside the input "+s.In.Name+" appeared in the answer",
 			"A line break in the input adds headers to the answer, which can poison caches or set cookies.",
@@ -174,8 +171,8 @@ func headerInjection(ctx context.Context, send Send, s Spot, _ Callback) *model.
 var outside = marker + "-redirect.invalid"
 
 func redirectTo(r Reply) string {
-	if r.Status >= 300 && r.Status < 400 && r.Headers != nil {
-		return r.Headers.Get("Location")
+	if r.Status >= 300 && r.Status < 400 {
+		return hget(r.Headers, "Location")
 	}
 	return ""
 }

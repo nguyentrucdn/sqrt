@@ -57,16 +57,17 @@ func (l *Listener) Close() error
 
 ## Tasks
 
-- [ ] **1. Inputs in the map.** Add `Input`, `Route.Inputs`, `Route.ReadsOnly`; check them; fill from framework packs, OpenAPI parameters and query examples. Maps from release 1 still load.
-- [ ] **2. Payloads and judges.** `internal/attack`: each class as data plus a judge, tested with a fake `Send` for a vulnerable app (CONFIRMED), a safe app (nothing) and an erroring app (LIKELY). Second attempt required for CONFIRMED.
-- [ ] **3. Local callback listener.** `guard.Listen`: 127.0.0.1, random port, one-time IDs, size and time limits, reached only from this computer. B7 uses it; NOT TESTED on a server.
-- [ ] **4. The `test` command.** `sqrt test --url URL --app FOLDER`; reuse `reach`; run probes on every testable input; order inputs a code rule already suspects first; merge a proved suspicion into one finding; report. `--only "METHOD /path"`. Requires `--app` in this milestone; the page crawler comes later.
+- [x] **1. Inputs in the map.** Add `Input`, `Route.Inputs`, `Route.ReadsOnly`; check them; fill from framework packs, OpenAPI parameters and query examples. Maps from release 1 still load.
+- [x] **2. Payloads and judges.** `internal/attack`: each class as data plus a judge, tested with a fake `Send` for a vulnerable app (CONFIRMED), a safe app (nothing) and an erroring app (LIKELY). Second attempt required for CONFIRMED.
+- [x] **3. Local callback listener.** `guard.Listen`: 127.0.0.1, random port, one-time IDs, size and time limits, reached only from this computer. B7 uses it; NOT TESTED on a server.
+- [x] **4. The `test` command.** `sqrt test --url URL --app FOLDER`; reuse `reach`; run probes on every testable input; order inputs a code rule already suspects first; merge a proved suspicion into one finding; report. `--only "METHOD /path"`. Requires `--app` in this milestone; the page crawler comes later.
 - [ ] **5. Prove it.** The five sample shops gain a vulnerable and a fixed version of each class that fits them. Every planted flaw is found and no fixed one. README. All suites. Independent review.
 
 ## Decisions
 
 - `sqrt test` requires `--app` for now. Finding inputs by crawling pages is a later milestone.
 - A form or JSON input is skipped with a clear note unless the route is `reads_only`, because a body can change data.
+- Ordering inputs a code rule already suspects first, and merging a proved suspicion with the code finding into one, are deferred to the reports milestone. For now every input is tested and a proved injection is its own finding.
 - The callback listener binds `127.0.0.1` only. A server cannot reach it, so B7 there is NOT TESTED, not LIKELY.
 
 ## Review focus
