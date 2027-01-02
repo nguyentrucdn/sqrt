@@ -114,15 +114,23 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: took, Err: err}
 		}
 	}
-	send := sender(true)
 
 	tested, routes := 0, 0
+	var safe []access.Route
 	for _, r := range c.m.Routes {
-		if c.client.Stopped() != nil || ctx.Err() != nil {
-			break
-		}
 		if c.only != "" && !strings.EqualFold(c.only, r.Method+" "+r.Path) {
 			continue
+		}
+		if probe.NamesAction(r.Path) || probe.NamesAction(r.Example) {
+			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
+				Detail: r.Method + " " + r.Path + ": its name suggests that opening it changes something"})
+			continue
+		}
+		safe = append(safe, r)
+	}
+	for _, r := range safe {
+		if c.client.Stopped() != nil || ctx.Err() != nil {
+			break
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && !r.ReadsOnly {
 			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
@@ -143,6 +151,9 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 		}
 		routes++
 		base := attack.Request{Method: r.Method, Path: path, Headers: map[string]string{}}
+		for k, v := range c.headers {
+			base.Headers[k] = v // run the injection tests as user A
+		}
 		for _, in := range inputs {
 			if c.client.Stopped() != nil || ctx.Err() != nil {
 				break
@@ -158,7 +169,7 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 				}
 			}
 			cb := c.cb
-			found, not := attack.Run(ctx, send, attack.Spot{Base: base, In: in, Value: value}, cb)
+			found, not := attack.Run(ctx, sender(false), attack.Spot{Base: base, In: in, Value: value}, cb)
 			for _, f := range found {
 				out.AddFinding(f)
 			}
@@ -169,19 +180,21 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 		}
 	}
 	if c.client.Stopped() == nil && ctx.Err() == nil {
-		authFound, authNot := attack.RunAuth(ctx, sender(false), attack.Auth{Headers: c.headers, SetCookies: c.setCookies}, c.m.Routes)
+		authFound, authNot := attack.RunAuth(ctx, sender(false), attack.Auth{Headers: c.headers, SetCookies: c.setCookies}, safe)
 		for _, f := range authFound {
 			out.AddFinding(f)
 		}
 		for at, why := range authNot {
 			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
 		}
-		exFound, exNot := attack.RunExposure(ctx, sender(false))
-		for _, f := range exFound {
-			out.AddFinding(f)
-		}
-		for at, why := range exNot {
-			out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
+		if c.only == "" { // site-wide checks, not tied to one route
+			exFound, exNot := attack.RunExposure(ctx, sender(false))
+			for _, f := range exFound {
+				out.AddFinding(f)
+			}
+			for at, why := range exNot {
+				out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: at + ": " + why})
+			}
 		}
 	}
 	detail := fmt.Sprintf("tested %d inputs on %d routes", tested, routes)

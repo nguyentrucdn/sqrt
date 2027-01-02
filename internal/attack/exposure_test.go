@@ -81,3 +81,32 @@ func TestEnvNeedsSeveralLines(t *testing.T) {
 		t.Errorf("real env missed: %q", ids(found))
 	}
 }
+
+func TestExposureIsStrict(t *testing.T) {
+	for path, body := range map[string]string{
+		"/.git/config": "[core concepts](/a)\n[remote work](/b)\n",
+		"/.env":        "<html><body>\nTODO=fix this\nNOTE=later\n</body></html>",
+		"/.DS_Store":   "Welcome to Bud1 brewery",
+	} {
+		page := func(r Request) Reply {
+			if r.Path == path {
+				return html(200, body)
+			}
+			return html(404, "no")
+		}
+		if found := runExposure(t, page); len(found) != 0 {
+			t.Errorf("%s: %q", path, ids(found))
+		}
+	}
+	for path, body := range map[string]string{"/.DS_Store": "\x00\x00\x00\x01Bud1\x00\x00", "/.env": "# settings\nexport DB_HOST=db\n\nDB_PASSWORD='x'\n"} {
+		page := func(r Request) Reply {
+			if r.Path == path {
+				return html(200, body)
+			}
+			return html(404, "no")
+		}
+		if found := runExposure(t, page); len(found) != 1 {
+			t.Errorf("%s missed: %q", path, ids(found))
+		}
+	}
+}

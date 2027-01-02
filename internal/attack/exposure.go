@@ -18,9 +18,10 @@ type exposure struct {
 	ok                               func(body []byte) bool
 }
 
-var gitSection = regexp.MustCompile(`(?m)^\s*\[(core|remote |branch |submodule )`)
+var gitSection = regexp.MustCompile(`(?m)repositoryformatversion\s*=|^\s*\[remote "|^\s*\[branch "`)
 var gitHead = regexp.MustCompile(`(?m)^ref:\s+refs/`)
-var envLine = regexp.MustCompile(`(?m)^[A-Z][A-Z0-9_]{2,}=`)
+var envLine = regexp.MustCompile(`(?m)^(export\s+)?[A-Z][A-Z0-9_]{2,}=\S`)
+var looksHTML = regexp.MustCompile(`(?i)<html|<body|<!doctype|</[a-z]+>`)
 
 var exposures = []exposure{
 	{"C3", "exposed-git", "/.git/config", "The .git folder is public",
@@ -34,11 +35,11 @@ var exposures = []exposure{
 	{"C3", "exposed-env", "/.env", "An environment file is public",
 		"Environment files usually hold passwords, keys and other secrets.",
 		"Block access to .env, and move secrets out of the web folder.", model.High,
-		func(b []byte) bool { return len(envLine.FindAll(b, 3)) >= 2 }},
+		func(b []byte) bool { return !looksHTML.Match(b) && len(envLine.FindAll(b, 3)) >= 2 }},
 	{"C3", "exposed-ds-store", "/.DS_Store", "A .DS_Store file is public",
 		"This macOS file lists the names of other files, which helps an attacker map the site.",
 		"Block access to .DS_Store and remove it from the web folder.", model.Medium,
-		func(b []byte) bool { return bytes.Contains(b[:min(64, len(b))], []byte("Bud1")) }},
+		func(b []byte) bool { return bytes.HasPrefix(b, []byte("\x00\x00\x00\x01Bud1")) }},
 	{"C1", "debug-endpoint", "/debug/vars", "A debug endpoint is public",
 		"The Go expvar page exposes command line and memory details of the server.",
 		"Do not register /debug/vars in production, or require a login for it.", model.Medium,

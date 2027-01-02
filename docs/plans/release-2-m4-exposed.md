@@ -40,6 +40,15 @@ func RunExposure(ctx context.Context, send Send) (found []model.Finding, notTest
 - C5 forgotten APIs is not in this milestone; it needs the documented-versus-live route comparison, which fits better with the reports milestone.
 - These checks are unauthenticated: a sensitive file readable without a login is the worst case, and that is what we test.
 
+## Review result
+
+An independent review found 2 minor points (loose matchers; no note on an unstable result). While fixing them I cross-checked `sqrt test` against the design and found and fixed four more problems, each with a test that failed first:
+
+- **Safety:** the command attacked routes whose names suggest an action, such as `/logout` and `/account/delete/{id}`. It now skips them as the access test does, and names them.
+- A cookie-placed input test dropped user A's session cookie; the injection tests now run with A's credentials in the base request.
+- The login tests could mark a public page as private when a stranger was briefly rate-limited; the baseline is now sampled twice and a busy or error answer is not used.
+- The exposed-file matchers were tightened (the .DS_Store magic is anchored, .env rejects HTML, git needs a git-specific token), and `--only` no longer runs the site-wide file checks.
+
 ## Review focus
 
 1. A false CONFIRMED on a catch-all site, a single-page app, or a custom 404 that returns 200.
