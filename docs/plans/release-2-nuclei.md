@@ -29,7 +29,7 @@ func NewFilter(ctx context.Context, allow func(path string) bool, send SendFunc)
 func OpenDecoy() (*Decoy, error) // a port that the seal must block
 
 // internal/nuclei
-func Run(ctx context.Context, program string, send guard.SendFunc) (found []model.Finding, notTested map[string]string, err error)
+func Run(ctx context.Context, program string, send guard.SendFunc) (found []model.Finding, notTested map[string]Note, err error) // by check ID
 ```
 
 ## Tasks
@@ -49,14 +49,34 @@ func Run(ctx context.Context, program string, send guard.SendFunc) (found []mode
 
 ## What the seal was shown to block (macOS 27.2, arm64)
 
-A hostile program did each of these freely outside the seal, and got "operation not permitted" inside it: another local TCP port, UDP (also on the allowed port number), the system name service, listening, reading, listing or linking to files in the home folder (also through a symlink), reading `/etc/hosts`, writing outside its folder, starting another program or itself, signalling its parent, and reading its parent's arguments and environment. Connections to an outside address (TCP and DNS over UDP) were tried only inside the seal.
+A hostile program did each of these freely outside the seal, and got "operation not permitted" inside it: another local TCP port, UDP (also on the allowed port number), the system name service, listening, reading, listing or linking to files in the home folder (also through a symlink), reading `/etc/hosts`, writing outside its folder, starting another program or itself, signalling its parent or another program or group, other local ports over IPv6 (TCP and UDP), making shared memory, semaphores and message queues that outlive it, and reading its parent's arguments and environment. Connections to an outside address (TCP and DNS over UDP) were tried only inside the seal.
 
-The last local one was open at first: `(deny default)` does not cover it, and `(deny process-info*)` is needed.
+`(deny default)` does not cover two of these. Reading arguments and environment needs `(deny process-info*)`. Making System V objects needs the system calls themselves to be denied: `(deny ipc-sysv*)` was tried and changes nothing.
 
-Not tested: Linux, Intel Macs, other macOS versions, IPv6, shared memory, and flaws in macOS itself. The self-test before each run covers the two ports and the home folder, not the whole list. A sealed program can still fill its own folder on the disk until the time limit.
+Not tested: Linux, Intel Macs, other macOS versions, IPv6 to other computers, and flaws in macOS itself. The self-test before each run covers the two ports and the home folder, not the whole list. A sealed program can still fill its own folder on the disk until the time limit.
 
 ## Review focus
 
 1. Any way for the sealed program to reach something else, or to run when the self-test failed.
 2. Any text from the app or Nuclei that reaches a finding, a note or an error.
 3. Silence taken as safety: a check that did not run must be listed.
+
+## Review result
+
+A review found no way out of the seal to a file, a port or another program. It found these problems, which are now fixed and tested:
+
+- **A busy, broken or closed app looked clean.** Answers 429 and 5xx no longer count, for real and for made-up addresses. If the app answers only 401 and 403, its checks are listed as not tested. If it denied nothing at first and then denies every made-up address, there is no finding, because a firewall may have started to block.
+- **Two seal tests could not fail.** A new test loosens the profile rule by rule and checks that the hostile program notices each time.
+- **A sealed program could leave System V objects behind.** It can no longer make them.
+- **Cleaning up could fail without a word.** Locks are now removed first, without following links, and a failure is an error. Folders left by a killed sqrt are removed after 24 hours; one run may take an hour at most.
+- **Notes were kept by title, and two checks shared one.** They are kept by check ID, and titles are unique.
+- **Some texts and levels claimed too much.** HIGH is now only for files that hold a secret by their format. The others are MEDIUM or LOW and say "can" or "may".
+- **The normal engine runner would have run Nuclei.** It now refuses.
+
+Signal 0 to all programs at once is still accepted inside the seal, but this does not mean that others can be signalled. macOS checks each program separately: signal 0 to one other program, or to its group, is refused. Of 376 programs that accepted it outside the seal, only the sealed program itself and one that had already ended did so inside. No extra rule is needed.
+
+Known limits:
+
+- An app that redirects every address to a login page is still counted as tested.
+- An old folder that cannot be removed is skipped without a message.
+- A file in the sealed folder that has a second name is not unlocked, because the other name may be outside. If it is locked, the failure is reported.
