@@ -42,11 +42,11 @@ Validate all new fields in `Map.Check`. Maps from earlier releases still load.
 
 ## Tasks
 
-- [ ] **1. Map fields.** Add and validate `Check`, `Flow`, `Webhook`; `result`/`flows`/`webhook`. Old maps still load. Unit tests.
-- [ ] **2. The change judge.** `changed(before, after Check-reads)`: read the result page before and after, decide whether the named field/text changed (more than `allowed`). Unit-tested with fakes.
-- [ ] **3. The four tests.** `RunChanges`, each class, each with a vulnerable and a safe fake app.
-- [ ] **4. Command.** `--allow-changes` runs `RunChanges`; without it, these are listed NOT TESTED. The second consent is already in `reach`.
-- [ ] **5. Prove it.** The Go sample gains a mass-assignment route and a skipped-step flow, vulnerable and fixed (guarded so a default run never triggers them). Live test. README. accuracy.md. All suites. Independent review.
+- [x] **1. Map fields.** Add and validate `Check`, `Flow`, `Webhook`; `result`/`flows`/`webhook`. Old maps still load. Unit tests.
+- [x] **2. The change judge.** `changed(before, after Check-reads)`: read the result page before and after, decide whether the named field/text changed (more than `allowed`). Unit-tested with fakes.
+- [x] **3. The four tests.** `RunChanges`, each class, each with a vulnerable and a safe fake app.
+- [x] **4. Command.** `--allow-changes` runs `RunChanges`; without it, these are listed NOT TESTED. The second consent is already in `reach`.
+- [x] **5. Prove it.** The Go sample gains a mass-assignment route and a skipped-step flow, vulnerable and fixed (guarded so a default run never triggers them). Live test. README. accuracy.md. All suites. Independent review.
 
 ## Decisions
 
@@ -61,3 +61,26 @@ Validate all new fields in `Map.Check`. Maps from earlier releases still load.
 3. A6 locking out a real account, or running against user A.
 4. A destructive method (DELETE) or an unintended write reaching the app.
 5. Old maps failing to load after the new fields.
+
+## Review result
+
+An independent review found 16 points. All are fixed, and where they differ from the text above, this section is right.
+
+**Correct results**
+- A result page counts only if it answers 2xx, has the field once (or always with the same value), and shows the same value in two reads before the request. Otherwise the test is NOT TESTED, with the reason.
+- A5 sends one extra field, the one that `result` shows: `role`, `isAdmin`, `is_admin` or `admin`. It is proved only if the field was not in the body, did not hold that value before, and holds it now. The other fields are not sent, because they could give user A rights without proving anything.
+- A10 needs two steps and runs first. It is NOT TESTED if sqrt already sent an earlier step in the same run.
+- A6 needs the names of both users, and refuses if they match. It compares status, text and time, stops at the first sign of a limit, and sends a form's hidden values like a normal login.
+- `allowed` works only with `text`.
+- A refusal that a safe app would give counts as tested in A10 (402, 403, 409, 412, 428) and H3 (401, 403, or 400 that names the signature). Any other refusal, and every refusal in A5, is NOT TESTED.
+
+**Safety**
+- The question, the help and the report say that changes stay, and what may happen to users A and B.
+- DELETE is refused by the command and again by the guard.
+- `--only` also selects change tests, by route or as `flow NAME`.
+- Findings and notes leave out query strings.
+
+**Still open**
+- The change tests were proved on the Go sample only.
+- A clock that changes once a minute or less often can look like a change in A10 and H3.
+- Lockout messages are recognised in English only. In other languages, a changed answer makes A6 NOT TESTED.

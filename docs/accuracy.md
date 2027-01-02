@@ -92,6 +92,12 @@ Each review took between 2 and 18 minutes. This is why AI findings are marked **
 | C2 open CORS | Yes | Yes |
 | C3 exposed .git | Yes | Yes |
 | C1 debug endpoint | Yes | Yes |
+| A5 extra fields in a write (`--allow-changes`) | Yes | Yes |
+| A10 skipped step (`--allow-changes`) | Yes | Yes |
+| H3 forged webhook (`--allow-changes`) | Yes | Yes |
+| A6 no attempt limit (`--allow-changes`) | Yes (LIKELY) | Yes |
+
+**The change tests (A5, A6, A10, H3) were proved on the Go sample only.** A6 is at most LIKELY: six refusals that look alike are a sign, not proof, because a limit may start later. A10 depends on a flow that you write in the map and that starts from a clean state. A page that changes once a minute or less often, such as a clock without seconds, could still be taken for a change in A10 and H3.
 
 The probes are black-box HTTP and do not depend on the app's language. Command and template injection (B2, B3) are covered by unit tests, not yet by a live sample. Header injection (B10) is reported as NOT TESTED: the standard HTTP client will not send the line break it needs. These figures come from samples we wrote, so they show the probes work, not how often they are right on real apps.
 
