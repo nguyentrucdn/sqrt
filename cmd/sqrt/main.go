@@ -69,12 +69,22 @@ Access test (your own app, on this computer or on a test server you control):
   --url URL                its address, such as http://localhost:3000. Without it, only the map is made.
                            For a server, sqrt first asks you to put a small proof file on it
   --confirm-test-server NAME
-                           for scripts: says that the app at this name, such as localhost, holds only test data
+                           for scripts: says that the app at this name, such as localhost, holds only test data.
+                           It also answers the question of --allow-changes, and of --allow-writes
   --refresh                look for new routes and add them to sqrt-access.json
-  --allow-writes           also test changes. Use a test database
+  --allow-writes           for access: also test changes. Use a test database
+  --allow-changes          for test: also send requests that can change data (mass
+                           assignment, skipped steps, forged webhooks, attempt limit).
+                           The last step of each flow, such as a payment, is really sent.
+                           Writes are sent twice: as they are, then with an extra field.
+                           The changes stay: user A may gain extra rights, forged webhooks
+                           are sent, and user B may be locked out. Asks again each time.
+                           Use a test database, and reset it before each run
+  --only "METHOD /path"    for test: one route, or "flow NAME" for a skipped step
 
   Two ordinary test users are needed, in environment variables. For each of A and B, set
   SQRT_A_TOKEN, or SQRT_A_COOKIE, or SQRT_A_USER and SQRT_A_PASSWORD.
+  The attempt limit needs SQRT_A_USER and SQRT_B_USER, to be sure that they differ.
   SQRT_ADMIN_... is optional and makes the test of admin pages more certain.
 
 AI services, for setup:
@@ -215,6 +225,7 @@ type options struct {
 	target, mode, failOn, format, output, ai, url, confirm, app, only string
 
 	refresh, writes bool
+	changes         bool
 	offline         bool
 	tokens          int
 	packs           []string
@@ -237,6 +248,7 @@ func parse(command string, args []string) (options, error) {
 		fs.StringVar(&o.app, "app", "", "")
 		fs.StringVar(&o.only, "only", "", "")
 		fs.BoolVar(&o.refresh, "refresh", false, "")
+		fs.BoolVar(&o.changes, "allow-changes", false, "")
 	} else {
 		fs.StringVar(&o.mode, "mode", "", "")
 		fs.BoolVar(&o.offline, "offline", false, "")

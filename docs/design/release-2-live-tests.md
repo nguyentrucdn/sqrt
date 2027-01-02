@@ -137,13 +137,13 @@ Two kinds of address exist. Everything else is refused.
 | A6 No attempt limit | 6 wrong passwords on account B, last in the run | Never: LIKELY if all 6 are answered alike | Yes |
 | A7 Sessions and tokens | Token with no signature or a changed one; an expired token, if the user supplies one; old session after logout; cookie settings | The bad token or old session still returns private content | |
 | A8 Cross-site request forgery | A change the user wrote in the map, sent as if from another site, but only in a form that a real browser would send | The change happened | Yes |
-| A10 Skipped step | The final action of a flow written in the map, without the earlier steps | The `result` page shows that it took effect | Yes |
+| A10 Skipped step | The final action of a flow written in the map, without the earlier steps | The app accepted it, and the `result` page shows the expected value or text | Yes |
 | C1, C3 Debug pages and exposed files | Nuclei checks, plus our own for `.git`, `.env` and source maps | Our own check sees the file's known structure. Nuclei alone is LIKELY | |
 | C2 Browser protections | Headers, and a foreign origin | The header is missing or the origin is accepted with login | |
 | C5 Forgotten APIs | Documented or older routes that the code does not list | Never: LIKELY if it gives an answer different from a made-up address | |
 | C6 Leaks in errors | Errors caused by the tests above | A stack trace or internal path appears | |
 | H1 Race condition | One change from the map, 5 at once. This computer only | The `result` page shows that it took effect more often than `allowed` | Yes |
-| H3 Forged webhook | A webhook from the map without a valid signature | The `result` page shows that it took effect | Yes |
+| H3 Forged webhook | A webhook from the map without a valid signature | The app accepted it, and the `result` page shows the expected value or text | Yes |
 
 **Left out of part 1, although the roadmap lists them for release 2**
 
@@ -159,7 +159,7 @@ The roadmap numbers will be corrected when part 1 is approved.
 
 **Inputs.** `sqrt-access.json` gains these optional fields: `inputs` for each route (name; place: path, query, header, cookie, form or JSON; and a normal example value), `reads_only` and `webhook` on a route, `flows` (ordered steps, for A10), and a `logout` path. sqrt fills `inputs` from framework packs, OpenAPI files, and forms and links. The user can correct them. Maps from release 1 still work.
 
-**Proving a change.** An answer of "200 OK" does not prove that something happened. Each change test in the map therefore has a `result`: a page to read before and after, the field or text to look for, and how often it is `allowed` to change. Without one, the test is NOT TESTED.
+**Proving a change.** An answer of "200 OK" does not prove that something happened. Each change test in the map therefore has a `result`: a page to read before and after, the field or text to look for, and how often it is `allowed` to change. For a field, `becomes` names the value expected after the change. Without a `result`, the test is NOT TESTED. Without `becomes`, A10 and H3 are at most LIKELY when a field changed. An accepted request without a visible change is NOT TESTED, because an earlier run may have left the change there.
 
 **Forged requests (A8)** follow browser rules. The test runs only if login uses a cookie that a browser would attach from another site, and the request needs no permission check first. Otherwise the report says the browser protects it. If the cookie came from an environment variable, its settings are unknown, so the result is at most LIKELY.
 

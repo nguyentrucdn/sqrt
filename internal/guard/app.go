@@ -58,6 +58,7 @@ type AppReply struct {
 	Status  int
 	Headers http.Header
 	Body    []byte
+	Tried   bool // the request went out, even if no answer came
 }
 
 // Local tests an app on this computer.
@@ -181,9 +182,14 @@ func newApp(a Address, dial func(context.Context, string, string) (net.Conn, err
 func (c *AppClient) Plain() bool { return c.plain }
 
 // Send makes one request, as soon as the limits allow. path must begin with a single slash.
+// DELETE is always refused.
 func (c *AppClient) Send(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
 	if !goodPath(path) {
-		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, path)
+		shown, _, _ := strings.Cut(path, "?") // the rest may be private
+		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, shown)
+	}
+	if strings.EqualFold(method, http.MethodDelete) { // the last line of defence
+		return AppReply{}, fmt.Errorf("%w: nothing is ever deleted", ErrBlocked)
 	}
 	select {
 	case c.slots <- struct{}{}:
@@ -208,6 +214,7 @@ func (c *AppClient) Send(ctx context.Context, method, path string, headers map[s
 	}
 	start := time.Now()
 	r, err := c.do(ctx, method, path, headers, body, max)
+	r.Tried = true
 	if ctx.Err() != nil { // says nothing about the app
 		return r, err
 	}

@@ -112,10 +112,15 @@ export SQRT_A_TOKEN=...                       # optional, for routes behind a lo
 The first run writes `sqrt-access.json` with the routes and the inputs it found. Check it, add any inputs that are missing, then run again.
 
 - It proves a server you control the same way as the access test: on this computer it asks once; on a test server you place a proof file. It keeps the same speed and request limits.
-- By default it sends only page reads (GET and HEAD). A request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`, because a body can change data. Attacks that change data wait for a later version.
+- By default it sends only page reads (GET and HEAD). A request that can change data, such as a POST, is tested only if you mark the route `"reads_only": true`, because a body can change data. Other changes need `--allow-changes`.
+- **`--allow-changes`** also sends requests that change data, and asks a second time before it starts. It tests four things: a write that accepts extra fields such as a role, a required step that can be skipped, a webhook without a valid signature, and no limit on wrong passwords. The first three need a `result` page in the map, which sqrt reads before and after. Add `becomes`, the value expected after the change: without it, a skipped step or a forged webhook is at most LIKELY when `result` names a field. The `help` lines in `sqrt-access.json` show how to write it.
+- **Requests are really sent.** The last step of each flow is carried out, also if it is a payment. A write is sent twice: first as it is, then with one extra field.
+- **Changes stay.** sqrt does not undo anything: user A may have gained extra rights, forged webhooks may have been processed, and user B may be locked out after up to 6 wrong passwords. Use a test database, and reset it before each run. **A second run without a reset cannot judge the first three tests**, because the page may already show the change, so they are listed as not tested. It never sends a delete request.
+- The test of wrong passwords needs `SQRT_A_USER` and `SQRT_B_USER`, to be sure that it never uses user A's account.
+- In scripts, `--confirm-test-server NAME` answers both questions, also the one for `--allow-changes`.
 - A finding is **CONFIRMED** only when the attack is proved, such as a calculation the app ran or a system file it returned, seen twice. Otherwise it is **LIKELY**. Reflected cross-site scripting stays LIKELY, because no browser is used.
 - Server-side request tests work only for an app on this computer, which can call back to sqrt. On a server they are listed as not tested.
-- Every input and route that could not be tested is listed with the reason. Use `--only "GET /path"` to test one route.
+- Every input and route that could not be tested is listed with the reason. Use `--only "GET /path"` to test one route, or `--only "flow NAME"` for one skipped step.
 
 ## How it protects you
 

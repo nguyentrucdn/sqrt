@@ -43,3 +43,32 @@ func TestLocalSend(t *testing.T) {
 		}
 	}
 }
+
+// Nothing is ever deleted, whatever a test asks for. A refusal here says nothing about
+// the app, so it must not count as a failed connection.
+func TestDeleteIsNeverSent(t *testing.T) {
+	var got []string
+	s := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = append(got, r.Method) }))
+	defer s.Close()
+	c, err := Local(s.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	QuickForTest(c)
+	for range maxFailed + 1 {
+		for _, m := range []string{"DELETE", "delete", "Delete"} {
+			if _, err := c.Send(context.Background(), m, "/orders/1", nil, nil, 1000); !errors.Is(err, ErrBlocked) {
+				t.Fatalf("%s: %v", m, err)
+			}
+		}
+	}
+	if err := c.Stopped(); err != nil {
+		t.Errorf("a refused method counted as trouble: %v", err)
+	}
+	if r, err := c.Send(context.Background(), "GET", "/", nil, nil, 1000); err != nil || r.Status != 200 {
+		t.Errorf("%+v %v", r, err)
+	}
+	if len(got) != 1 || got[0] != "GET" {
+		t.Errorf("the app received %v", got)
+	}
+}

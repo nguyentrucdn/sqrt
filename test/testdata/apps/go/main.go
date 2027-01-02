@@ -214,5 +214,99 @@ func main() {
 		w.Write([]byte(`{"cmdline":["/app/shop"],"memstats":{"Alloc":12345}}`))
 	})
 
+	// --- Change demonstrations, sent only with --allow-changes, vulnerable only when
+	// VULNERABLE=1. A default scan sends only GET and HEAD, so it never reaches the
+	// writing routes below. ---
+
+	// A5: the vulnerable update copies any field sent, including a role the form never
+	// offered; the fixed one takes only the name.
+	profileRole := "user"
+	http.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"name": "Ann", "role": profileRole})
+	})
+	http.HandleFunc("POST /settings/update", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			return
+		}
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		if bad {
+			if role, ok := m["role"].(string); ok {
+				profileRole = role
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+
+	// A10: paying is meant to need the cart step first. The vulnerable app pays anyway.
+	cartReady, paid := false, false
+	http.HandleFunc("POST /cart/add", func(w http.ResponseWriter, r *http.Request) {
+		cartReady = true
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+	http.HandleFunc("POST /checkout/pay", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			return
+		}
+		if !bad && !cartReady {
+			w.WriteHeader(409)
+			w.Write([]byte("the cart is empty"))
+			return
+		}
+		paid = true
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+	http.HandleFunc("GET /checkout/status", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			return
+		}
+		status := "empty"
+		if paid {
+			status = "paid"
+		}
+		json.NewEncoder(w).Encode(map[string]string{"status": status})
+	})
+
+	// H3: the vulnerable app accepts a webhook without checking its signature.
+	webhookStatus := "none"
+	http.HandleFunc("POST /webhook/pay", func(w http.ResponseWriter, r *http.Request) {
+		if !bad && r.Header.Get("X-Signature") != "the-real-secret" {
+			w.WriteHeader(401)
+			return
+		}
+		webhookStatus = "received"
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	})
+	http.HandleFunc("GET /webhook/status", func(w http.ResponseWriter, r *http.Request) {
+		if bearer(r) != validJWT() {
+			w.WriteHeader(401)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"status": webhookStatus})
+	})
+
+	// A6: the fixed app locks out after a few wrong passwords; the vulnerable one never
+	// does. It only ever sees deliberately wrong passwords for user B.
+	attempts := 0
+	http.HandleFunc("POST /login", func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		json.NewDecoder(r.Body).Decode(&m)
+		attempts++
+		if !bad && attempts > 3 {
+			w.WriteHeader(429)
+			w.Write([]byte("too many attempts"))
+			return
+		}
+		w.WriteHeader(401)
+		w.Write([]byte("wrong password"))
+	})
+
 	http.ListenAndServe("127.0.0.1:"+os.Getenv("PORT"), nil)
 }

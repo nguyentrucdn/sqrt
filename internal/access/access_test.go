@@ -275,3 +275,64 @@ func TestConcrete(t *testing.T) {
 		}
 	}
 }
+
+// TestChangeFields covers the optional result, webhook and flow fields for the change
+// tests. Old maps without them still load, and malformed ones are refused.
+func TestChangeFields(t *testing.T) {
+	file := filepath.Join(t.TempDir(), FileName)
+	good := `{"routes": [
+		{"method": "POST", "path": "/profile/update", "who": "login", "body": {"name": "Ann"},
+		 "result": {"path": "/profile", "field": "role"}},
+		{"method": "POST", "path": "/webhook/pay", "who": "public",
+		 "webhook": {"path": "/webhook/pay", "body": {"amount": 1}, "signature_header": "X-Signature"},
+		 "result": {"path": "/webhook/status", "field": "status"}}],
+	 "flows": [{"name": "checkout", "steps": [
+		{"method": "POST", "path": "/cart/add", "body": {"item": "1"}},
+		{"method": "POST", "path": "/checkout/pay"}],
+	  "result": {"path": "/checkout/status", "text": "paid", "allowed": 0}}]}`
+	os.WriteFile(file, []byte(good), 0o644)
+	m, ok, err := Load(file)
+	if !ok || err != nil {
+		t.Fatalf("good map: %v %v", ok, err)
+	}
+	if m.Routes[0].Result == nil || m.Routes[0].Result.Field != "role" {
+		t.Errorf("result not loaded: %+v", m.Routes[0])
+	}
+	if m.Routes[1].Webhook == nil || m.Routes[1].Webhook.SignatureHeader != "X-Signature" {
+		t.Errorf("webhook not loaded: %+v", m.Routes[1])
+	}
+	if len(m.Flows) != 1 || m.Flows[0].Name != "checkout" || len(m.Flows[0].Steps) != 2 {
+		t.Errorf("flow not loaded: %+v", m.Flows)
+	}
+
+	// A release-1 map, with none of the new fields, still loads.
+	os.WriteFile(file, []byte(`{"routes": [{"method": "GET", "path": "/a", "who": "public"}]}`), 0o644)
+	if _, ok, err := Load(file); !ok || err != nil {
+		t.Errorf("old map failed: %v %v", ok, err)
+	}
+
+	route := func(s string) string { return `{"routes": [` + s + `]}` }
+	for _, bad := range []string{
+		// a result with no field or text to look for
+		route(`{"method": "POST", "path": "/a", "who": "login", "result": {"path": "/b"}}`),
+		// a result path that is not a path
+		route(`{"method": "POST", "path": "/a", "who": "login", "result": {"path": "http://x/", "field": "role"}}`),
+		// a webhook path that is not a path
+		route(`{"method": "POST", "path": "/a", "who": "public", "webhook": {"path": "http://x/"}}`),
+		// a flow without a name
+		`{"flows": [{"steps": [{"method": "POST", "path": "/a"}, {"method": "POST", "path": "/c"}], "result": {"path": "/b", "field": "x"}}]}`,
+		// a flow with no steps
+		`{"flows": [{"name": "f", "steps": [], "result": {"path": "/b", "field": "x"}}]}`,
+		// a flow step that would delete data
+		`{"flows": [{"name": "f", "steps": [{"method": "POST", "path": "/c"}, {"method": "DELETE", "path": "/a"}], "result": {"path": "/b", "field": "x"}}]}`,
+		// a flow result that cannot be read
+		`{"flows": [{"name": "f", "steps": [{"method": "POST", "path": "/a"}, {"method": "POST", "path": "/c"}], "result": {"path": "/b"}}]}`,
+		// an unknown field name is still refused
+		route(`{"method": "POST", "path": "/a", "who": "login", "resalt": {"path": "/b"}}`),
+	} {
+		os.WriteFile(file, []byte(bad), 0o644)
+		if _, _, err := Load(file); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

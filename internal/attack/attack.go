@@ -22,6 +22,7 @@ type Request struct {
 	Headers map[string]string
 	Body    []byte
 	Kind    string // content type
+	Leaves  string // what a request with changes may leave behind, for the closing note
 }
 
 // Reply is its answer.
@@ -169,7 +170,7 @@ func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Fin
 				notTested[f.ID] = f.Why
 				continue
 			}
-			f.Location = model.Location{File: s.Base.Method + " " + s.Base.Path, Line: 0}
+			f.Location = model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
 			found = append(found, *f)
 		}
 	}

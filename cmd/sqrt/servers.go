@@ -56,6 +56,16 @@ func saveSettings(file string, v any) error {
 	return os.Rename(tmp, file)
 }
 
+// changesWarning is the second question, asked for every run with --allow-changes.
+const changesWarning = `With --allow-changes, sqrt also sends requests that CHANGE data on this app:
+  - changes stay, because sqrt does not undo them
+  - the last step of each flow in the map is really sent, such as a payment or an order
+  - each write with a body and a result is sent twice: as it is, then with an extra field
+  - user A may gain extra rights, such as an admin role
+  - forged webhooks are sent, and the app may act on them
+  - user B may be locked out, after up to 6 wrong passwords
+Continue? Type yes: `
+
 // reach returns the way to an app, once the user has shown that it is theirs to test
 // and said that it holds no real data.
 func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer) (c *guard.AppClient, err error) {
@@ -81,7 +91,7 @@ func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer
 		return nil, err
 	}
 	known := at.Local && slices.Contains(set.TestData, at.URL)
-	if (!known || o.writes) && !a.talks {
+	if (!known || o.writes || o.changes) && !a.talks {
 		return nil, usageError("say that this app holds only test data, with --confirm-test-server " + at.Name)
 	}
 	switch {
@@ -99,7 +109,11 @@ func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer
 			return nil, err
 		}
 	default:
-		name, err := a.line(ctx, w, fmt.Sprintf("Proof found. The test only opens pages, but an app can change data when a page is opened.\nIs %s a TEST server, with no real customers? Type its name to continue: ", at.Name))
+		about := "The test only opens pages, but an app can change data when a page is opened."
+		if o.writes || o.changes {
+			about = "You allowed changes, so this test will also send requests that change data."
+		}
+		name, err := a.line(ctx, w, fmt.Sprintf("Proof found. "+about+"\nIs %s a TEST server, with no real customers? Type its name to continue: ", at.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -114,6 +128,15 @@ func (a app) reach(ctx context.Context, at guard.Address, o options, w io.Writer
 		}
 		if !yes {
 			return nil, errors.New("not tested. Leave out --allow-writes to only open pages")
+		}
+	}
+	if o.changes {
+		yes, err := a.ask(ctx, w, changesWarning)
+		if err != nil {
+			return nil, err
+		}
+		if !yes {
+			return nil, errors.New("not tested. Leave out --allow-changes to only open pages")
 		}
 	}
 	return c, nil

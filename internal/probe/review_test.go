@@ -353,3 +353,38 @@ func TestOutageDoesNotProveALogin(t *testing.T) {
 		t.Errorf("%s", out.text())
 	}
 }
+
+// A query can hold private values, so neither the progress lines nor the report show it.
+func TestNoQueryInTheLog(t *testing.T) {
+	const q = "?key=private"
+	app := func(w http.ResponseWriter, r *http.Request, user string) {
+		switch {
+		case r.URL.Path == "/login":
+			http.SetCookie(w, &http.Cookie{Name: "sid", Value: r.FormValue("u")})
+		case r.URL.Path == "/broken":
+			w.WriteHeader(500)
+		case r.URL.Path == "/empty":
+			fmt.Fprint(w, `[]`)
+		case r.URL.Path == "/orders/17":
+			fmt.Fprint(w, `{"id": 17, "what": "teapot", "by": "ann"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}
+	var log []string
+	l := &access.LoginSteps{Path: "/login" + q, Format: "form", Fields: map[string]string{"u": "{user}", "p": "{password}"}}
+	out, _ := serve(t, Options{Map: access.Map{Login: l}, A: Account{User: "ann", Password: "1"}, B: Account{User: "ben", Password: "2"}, Log: func(s string) { log = append(log, s) }}, app,
+		access.Route{Method: "GET", Path: "/orders/{id}" + q, Example: "/orders/17" + q, Who: access.Owner},
+		access.Route{Method: "GET", Path: "/a/{id}", List: "/broken" + q, Who: access.Owner},
+		access.Route{Method: "GET", Path: "/b/{id}", List: "/empty" + q, Who: access.Owner},
+		access.Route{Method: "GET", Path: "/bad%zz" + q, Who: access.Login})
+	all := strings.Join(log, "\n") + out.text()
+	for _, want := range []string{"GET /login: 200", "GET /orders/17: 200", "the list /broken", "found in /empty", "/bad%zz"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("nothing says %q", want)
+		}
+	}
+	if strings.Contains(all, "private") {
+		t.Errorf("a query was shown:\n%s", all)
+	}
+}

@@ -5,6 +5,7 @@ package test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net"
 	"os"
 	"os/exec"
@@ -160,6 +161,57 @@ func TestExposureOnRealApp(t *testing.T) {
 		git, debug := hasClass(found, "C3"), hasClass(found, "C1")
 		if want := vulnerable == "1"; git != want || debug != want {
 			t.Errorf("vulnerable=%s: git=%v debug=%v (%+v)", vulnerable, git, debug, found)
+		}
+	}
+}
+
+// TestChangeTestsOnRealApp proves the change tests against the running Go sample. These
+// send requests that can alter data, so they run only here, never in a default scan.
+func TestChangeTestsOnRealApp(t *testing.T) {
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	login := &access.LoginSteps{Path: "/login", Format: "json", Fields: map[string]string{"user": "{user}", "password": "{password}"}}
+	for _, vulnerable := range []string{"1", "0"} {
+		address := startGo(t, vulnerable)
+		client, err := guard.Local("http://" + address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		guard.QuickForTest(client)
+		ctx := context.Background()
+		send := func(ctx context.Context, r attack.Request) attack.Reply {
+			reply, err := client.Send(ctx, r.Method, r.Path, r.Headers, r.Body, 5<<20)
+			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Err: err}
+		}
+		ch := attack.Changes{
+			AuthA: map[string]string{"Authorization": "Bearer " + validJWT()},
+			Login: login, UserA: "ann", UserB: "ben",
+			Routes: []access.Route{
+				{Method: "POST", Path: "/settings/update", Body: raw(`{"name":"Ann"}`), Result: &access.Check{Path: "/settings", Field: "role"}},
+				{Method: "POST", Path: "/webhook/pay", Webhook: &access.Webhook{Path: "/webhook/pay", Body: raw(`{"amount":1}`), SignatureHeader: "X-Signature"}, Result: &access.Check{Path: "/webhook/status", Field: "status", Becomes: raw(`"received"`)}},
+			},
+			Flows: []access.Flow{{Name: "checkout", Steps: []access.Step{
+				{Method: "POST", Path: "/cart/add", Body: raw(`{"item":"1"}`)},
+				{Method: "POST", Path: "/checkout/pay"}},
+				Result: access.Check{Path: "/checkout/status", Field: "status", Becomes: raw(`"paid"`)}}},
+		}
+		found, not, tested := attack.RunChanges(ctx, send, ch)
+		if tested != 4 {
+			t.Errorf("vulnerable=%s: %d of 4 tests reached a verdict: %v", vulnerable, tested, not)
+		}
+		want := vulnerable == "1"
+		for _, class := range []string{"A5", "A10", "H3", "A6"} {
+			if got := hasClass(found, class); got != want {
+				t.Errorf("%s vulnerable=%s: found=%v, want %v (%+v)", class, vulnerable, got, want, found)
+			}
+		}
+		// Without a reset, the vulnerable app already holds the changes.
+		if want {
+			again, not, _ := attack.RunChanges(ctx, send, ch)
+			for class, at := range map[string]string{"A5": "POST /settings/update", "A10": "flow checkout", "H3": "POST /webhook/pay"} {
+				if hasClass(again, class) || not[at] == "" {
+					t.Errorf("%s: a second run must be NOT TESTED: %+v %v", class, again, not)
+				}
+			}
 		}
 	}
 }

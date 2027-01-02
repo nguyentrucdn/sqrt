@@ -17,6 +17,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | [plans/milestone-5-access-test.md](plans/milestone-5-access-test.md) | The fifth milestone |
 | [plans/milestone-6-paths-and-reports.md](plans/milestone-6-paths-and-reports.md) | The sixth milestone |
 | [plans/milestone-7-accuracy-and-release.md](plans/milestone-7-accuracy-and-release.md) | The seventh milestone |
+| [plans/release-2-m5-changes.md](plans/release-2-m5-changes.md) | Release 2, fifth milestone: change tests |
 | [plans/release-2-m4-exposed.md](plans/release-2-m4-exposed.md) | Release 2, fourth milestone: exposed files and debug pages |
 | [plans/release-2-m3-sessions.md](plans/release-2-m3-sessions.md) | Release 2, third milestone: login and session tests |
 | [plans/release-2-m2-injection.md](plans/release-2-m2-injection.md) | Release 2, second milestone: injection tests |

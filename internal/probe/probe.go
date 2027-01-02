@@ -139,7 +139,7 @@ func (t *test) stop(ctx context.Context) bool {
 }
 
 func (t *test) note(r access.Route, why string) {
-	t.out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: r.Method + " " + r.Path + ": " + why})
+	t.out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped, Detail: r.Name() + ": " + why})
 }
 
 func (t *test) route(ctx context.Context, r access.Route) error {
@@ -204,18 +204,18 @@ func (t *test) item(ctx context.Context, r access.Route) (path, id, none string,
 		return "", "", "", err
 	}
 	if !fine(mine.Status) {
-		return "", "", "", skip(fmt.Sprintf("user A cannot open the list %s (status %d)", r.List, mine.Status))
+		return "", "", "", skip(fmt.Sprintf("user A cannot open the list %s (status %d)", access.WithoutQuery(r.List), mine.Status))
 	}
 	_, theirs, err := t.get(ctx, t.b, r.List)
 	if err != nil {
 		return "", "", "", err
 	}
 	if !fine(theirs.Status) {
-		return "", "", "", skip(fmt.Sprintf("user B cannot open the list %s (status %d)", r.List, theirs.Status))
+		return "", "", "", skip(fmt.Sprintf("user B cannot open the list %s (status %d)", access.WithoutQuery(r.List), theirs.Status))
 	}
 	all, shared := ids(mine.Body, r), ids(theirs.Body, r)
 	if len(all) == 0 {
-		return "", "", "", skip("no items of user A found in " + r.List + ". Create one as user A, or set example")
+		return "", "", "", skip("no items of user A found in " + access.WithoutQuery(r.List) + ". Create one as user A, or set example")
 	}
 	fill := func(id string) string {
 		return r.Path[:places[0][0]] + url.PathEscape(id) + r.Path[places[0][1]:]
@@ -223,12 +223,12 @@ func (t *test) item(ctx context.Context, r access.Route) (path, id, none string,
 	for _, id := range all {
 		if !slices.Contains(shared, id) {
 			if len(shared) >= 10 && more.Match(theirs.Body) {
-				return "", "", "", skip("user B's list " + r.List + " has more pages, so an item could be shared with B. Set example to an item that only A may see")
+				return "", "", "", skip("user B's list " + access.WithoutQuery(r.List) + " has more pages, so an item could be shared with B. Set example to an item that only A may see")
 			}
 			return fill(id), id, fill(missing(id)), nil
 		}
 	}
-	return "", "", "", skip("every item in " + r.List + " is also shown to user B, so none is private to A")
+	return "", "", "", skip("every item in " + access.WithoutQuery(r.List) + " is also shown to user B, so none is private to A")
 }
 
 // secret is what an answer says only because it is the owner's.
@@ -375,7 +375,7 @@ func (t *test) sees(ctx context.Context, s *session, path string, x secret) (ver
 }
 
 func (t *test) unclear(r access.Route, who string) {
-	t.out.AddCoverage(model.Coverage{Part: "please check", Status: model.Skipped, Detail: r.Method + " " + r.Path + ": " + who + " received part of it, or a page that is hard to judge. Is that intended?"})
+	t.out.AddCoverage(model.Coverage{Part: "please check", Status: model.Skipped, Detail: r.Name() + ": " + who + " received part of it, or a page that is hard to judge. Is that intended?"})
 }
 
 func (t *test) owner(ctx context.Context, r access.Route) error {
@@ -523,7 +523,7 @@ func (t *test) change(ctx context.Context, r access.Route) error {
 		return err
 	}
 	if before == nil {
-		return skip(fmt.Sprintf("user A cannot open %s to see the result (status %d)", r.Path, a.Status))
+		return skip(fmt.Sprintf("user A cannot open %s to see the result (status %d)", access.WithoutQuery(r.Path), a.Status))
 	}
 	var body bytes.Buffer
 	if json.Compact(&body, r.Body) != nil {
@@ -548,7 +548,7 @@ func (t *test) change(ctx context.Context, r access.Route) error {
 	}
 	switch {
 	case fine(try.Status):
-		t.out.AddCoverage(model.Coverage{Part: "please check", Status: model.Skipped, Detail: r.Method + " " + r.Path + ": the app accepted user B's change, but user A's page does not show it. Look in the database"})
+		t.out.AddCoverage(model.Coverage{Part: "please check", Status: model.Skipped, Detail: r.Name() + ": the app accepted user B's change, but user A's page does not show it. Look in the database"})
 	case csrf.Match(try.Body) || !slices.Contains([]int{401, 403, 404, 410}, try.Status):
 		return skip(fmt.Sprintf("the app did not look at user B's change (status %d). It may want a form token or other fields", try.Status))
 	case !t.working(ctx, t.b):
@@ -558,7 +558,7 @@ func (t *test) change(ctx context.Context, r access.Route) error {
 }
 
 func (t *test) finding(r access.Route, class, id, title, evidence, why, fix string) model.Finding {
-	f := model.Finding{ID: id, Class: class, Title: title, Evidence: r.Method + " " + r.Path + ": " + evidence, Why: why, Fix: fix,
+	f := model.Finding{ID: id, Class: class, Title: title, Evidence: r.Name() + ": " + evidence, Why: why, Fix: fix,
 		Producer: "sqrt access test", Severity: model.High, Confidence: model.Likely, Location: model.Location{File: r.File, Line: r.Line}}
 	if t.Map.Confirmed {
 		f.Confidence = model.Confirmed
