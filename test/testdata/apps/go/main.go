@@ -254,9 +254,12 @@ func main() {
 			w.WriteHeader(401)
 			return
 		}
-		if bad || cartReady {
-			paid = true
+		if !bad && !cartReady {
+			w.WriteHeader(409)
+			w.Write([]byte("the cart is empty"))
+			return
 		}
+		paid = true
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 	http.HandleFunc("GET /checkout/status", func(w http.ResponseWriter, r *http.Request) {
@@ -274,9 +277,11 @@ func main() {
 	// H3: the vulnerable app accepts a webhook without checking its signature.
 	webhookStatus := "none"
 	http.HandleFunc("POST /webhook/pay", func(w http.ResponseWriter, r *http.Request) {
-		if bad || r.Header.Get("X-Signature") == "the-real-secret" {
-			webhookStatus = "received"
+		if !bad && r.Header.Get("X-Signature") != "the-real-secret" {
+			w.WriteHeader(401)
+			return
 		}
+		webhookStatus = "received"
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 	http.HandleFunc("GET /webhook/status", func(w http.ResponseWriter, r *http.Request) {
