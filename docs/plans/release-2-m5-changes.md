@@ -68,10 +68,10 @@ An independent review found 16 points. All are fixed, and where they differ from
 
 **Correct results**
 - A result page counts only if it answers 2xx, has the field once (or always with the same value), and shows the same value in two reads before the request. Otherwise the test is NOT TESTED, with the reason.
-- A5 sends one extra field, the one that `result` shows: `role`, `isAdmin`, `is_admin` or `admin`. It is proved only if the field was not in the body, did not hold that value before, and holds it now. The other fields are not sent, because they could give user A rights without proving anything.
+- A5 sends the normal body alone first, and reads the page again after it. Then it sends one extra field, the one that `result` shows: `role`, `isAdmin`, `is_admin` or `admin`. It is proved only if the field was not in the body, did not hold that value before, and holds it now. The other fields are not sent, because they could give user A rights without proving anything.
 - A10 needs two steps and runs first. It is NOT TESTED if sqrt already sent an earlier step in the same run.
 - A6 needs the names of both users, and refuses if they match. It compares status, text and time, stops at the first sign of a limit, and sends a form's hidden values like a normal login.
-- `allowed` works only with `text`.
+- `allowed` works only with `text`, and `becomes` only with `field`.
 - A refusal that a safe app would give counts as tested in A10 (402, 403, 409, 412, 428) and H3 (401, 403, or 400 that names the signature). Any other refusal, and every refusal in A5, is NOT TESTED.
 
 **Safety**
@@ -80,7 +80,19 @@ An independent review found 16 points. All are fixed, and where they differ from
 - `--only` also selects change tests, by route or as `flow NAME`.
 - Findings and notes leave out query strings.
 
+**Second review**
+- A request that the app accepted, without a visible change, is NOT TESTED in A10 and H3: an earlier run may have left the change there. **A second run without a reset cannot judge A5, A10 and H3.**
+- Nothing is CONFIRMED after a refusal. A refusal with a changed page is NOT TESTED, unless `becomes` shows that it changed to something else.
+- `becomes` in `result` names the expected value. Without it, a changed field in A10 or H3 is at most LIKELY. A text stays CONFIRMED.
+- A5 is NOT TESTED if the normal request sets the value itself, or if the field moves to another value. It accepts true as 1, "1", "true" or "yes", and any letter case. In `{"user": {...}}` it adds the field inside. Other nested objects are named as not tried.
+- After an accepted request, A10 and H3 read the page for about 4 seconds more, and stop when the change shows.
+- A flow whose only skipped steps are logins is NOT TESTED.
+- Hidden fields that change the request method are never sent with a login.
+- The question says that the last step of each flow is really sent. The closing note names only what was sent. `sqrt access` no longer shows queries.
+
 **Still open**
 - The change tests were proved on the Go sample only.
-- A clock that changes once a minute or less often can look like a change in A10 and H3.
+- A clock that changes once a minute or less often can look like a change in A10 and H3, if `becomes` is missing.
+- An app that answers a repeated last step with 409, without saying "already", looks like one that refuses a skipped step, if `becomes` is missing.
+- A5 does not wait for work in the background.
 - Lockout messages are recognised in English only. In other languages, a changed answer makes A6 NOT TESTED.
