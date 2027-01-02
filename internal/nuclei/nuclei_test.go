@@ -95,7 +95,7 @@ func TestRun(t *testing.T) {
 func TestSilenceIsNotSafety(t *testing.T) {
 	silent := func(context.Context, int, map[string][]byte, string) ([]byte, error) { return nil, nil }
 	_, notTested, err := run(context.Background(), two, pages(nil), silent)
-	if err != nil || len(notTested) != 2 || !strings.Contains(notTested["One is public"], "did not ask") {
+	if err != nil || len(notTested) != 2 || !strings.Contains(notTested["one"].Reason, "did not ask") {
 		t.Errorf("%v, %v", notTested, err)
 	}
 	for want, fail := range map[string]error{"too large": guard.ErrTooLarge, "stopped": guard.ErrStopped, "did not answer": errors.New("SECRET")} {
@@ -103,7 +103,7 @@ func TestSilenceIsNotSafety(t *testing.T) {
 			return guard.AppReply{}, fail
 		}
 		found, notTested, err := run(context.Background(), two, send, fake(t, two))
-		if err != nil || len(found) != 0 || !strings.Contains(notTested["Two is public"], want) || strings.Contains(fmt.Sprint(notTested), "SECRET") {
+		if err != nil || len(found) != 0 || !strings.Contains(notTested["two"].Reason, want) || strings.Contains(fmt.Sprint(notTested), "SECRET") {
 			t.Errorf("%v: %v, %v, %v", fail, found, notTested, err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestSilenceIsNotSafety(t *testing.T) {
 		return pages(map[string]string{"/two": "yes"})(ctx, m, p, h, b, max)
 	}
 	found, notTested, err := run(context.Background(), two, send, fake(t, two))
-	if err != nil || len(found) != 0 || !strings.Contains(notTested["Two is public"], "could not be compared") {
+	if err != nil || len(found) != 0 || !strings.Contains(notTested["two"].Reason, "could not be compared") {
 		t.Errorf("%v, %v, %v", found, notTested, err)
 	}
 	broken := func(context.Context, int, map[string][]byte, string) ([]byte, error) {
@@ -130,6 +130,75 @@ func TestSilenceIsNotSafety(t *testing.T) {
 	}
 	if _, _, err := run(context.Background(), two, pages(nil), invented); err == nil {
 		t.Error("accepted a match for a page that was never asked")
+	}
+}
+
+// answers is an app that gives the status and body for a path.
+func answers(by func(path string) (int, string)) guard.SendFunc {
+	return func(_ context.Context, _, path string, _ map[string]string, _ []byte, _ int64) (guard.AppReply, error) {
+		status, body := by(path)
+		return guard.AppReply{Status: status, Body: []byte(body)}, nil
+	}
+}
+
+func TestBusyBrokenOrClosedAppIsNotClean(t *testing.T) {
+	const busy, closed, compare = "too busy or gave an error", "login or a firewall", "could not be compared"
+	madeUp := func(path string) bool { return strings.HasPrefix(path, "/sqrt-") }
+	for name, c := range map[string]struct {
+		by     func(path string) (int, string)
+		found  int
+		reason map[string]string // by check
+	}{
+		"429":                   {func(string) (int, string) { return 429, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
+		"500":                   {func(string) (int, string) { return 500, "yes" }, 0, map[string]string{"one": busy, "two": busy}},
+		"503":                   {func(string) (int, string) { return 503, "" }, 0, map[string]string{"one": busy, "two": busy}},
+		"401":                   {func(string) (int, string) { return 401, "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"403":                   {func(string) (int, string) { return 403, "" }, 0, map[string]string{"one": closed, "two": closed}},
+		"403 and 429":           {func(p string) (int, string) { return map[bool]int{true: 429, false: 403}[p == "/two"], "" }, 0, map[string]string{"one": closed, "two": busy}},
+		"one file is forbidden": {func(p string) (int, string) { return map[bool]int{true: 403, false: 404}[p == "/two"], "" }, 0, nil},
+		"429 on the made-up address": {func(p string) (int, string) {
+			if madeUp(p) {
+				return 429, ""
+			}
+			return 200, "yes"
+		}, 0, map[string]string{"one": compare, "two": compare}},
+		"503 on the made-up address": {func(p string) (int, string) {
+			if madeUp(p) {
+				return 503, "yes"
+			}
+			return 200, "yes"
+		}, 0, map[string]string{"one": compare, "two": compare}},
+		"a firewall starts to block": {func(p string) (int, string) {
+			if madeUp(p) {
+				return 403, ""
+			}
+			return 200, "yes"
+		}, 0, map[string]string{"one": compare, "two": compare}},
+		"a login everywhere else": {func(p string) (int, string) {
+			if p == "/1" {
+				return 200, "yes"
+			}
+			return 401, ""
+		}, 1, nil},
+	} {
+		found, notTested, err := run(context.Background(), two, answers(c.by), fake(t, two))
+		if err != nil || len(found) != c.found || len(notTested) != len(c.reason) {
+			t.Errorf("%s: %+v, %v, %v", name, found, notTested, err)
+		}
+		for id, want := range c.reason {
+			if !strings.Contains(notTested[id].Reason, want) {
+				t.Errorf("%s: %s: %q; want %q", name, id, notTested[id].Reason, want)
+			}
+		}
+	}
+}
+
+func TestNotesAreKeptApart(t *testing.T) {
+	same := slices.Clone(two)
+	same[1].Title = same[0].Title
+	_, notTested, err := run(context.Background(), same, answers(func(string) (int, string) { return 429, "" }), fake(t, same))
+	if err != nil || len(notTested) != 2 || notTested["one"].Title != "One is public" || notTested["two"].Title != "One is public" {
+		t.Errorf("%v, %v", notTested, err)
 	}
 }
 

@@ -130,6 +130,24 @@ func TestFilterLimitsAnswers(t *testing.T) {
 	}
 }
 
+func TestFilterKnowsWhatIsNoAnswer(t *testing.T) {
+	for status, want := range map[int]struct{ judged, denied bool }{
+		200: {true, false}, 302: {true, false}, 404: {true, false}, 401: {true, true}, 403: {true, true},
+		429: {false, false}, 500: {false, false}, 503: {false, false}, 599: {false, false},
+	} {
+		f, _ := filterFor(t, AppReply{Status: status, Body: []byte("text")}, nil)
+		r := raw(t, f, "GET /x HTTP/1.1\r\nHost: {host}\r\n\r\n")
+		b, _ := io.ReadAll(r.Body)
+		if judged := f.Result("/x") == nil; judged != want.judged || !judged && !errors.Is(f.Result("/x"), ErrNotJudged) || f.Denied("/x") != want.denied {
+			t.Errorf("%d: result %v, denied %v", status, f.Result("/x"), f.Denied("/x"))
+		}
+		// A program must not see a page that does not count, or it could match it.
+		if want.judged != (string(b) == "text") {
+			t.Errorf("%d: passed on %q", status, b)
+		}
+	}
+}
+
 func TestFilterStopsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f, err := NewFilter(ctx, func(string) bool { return true }, nil)

@@ -41,12 +41,17 @@ type Filter struct {
 	send  SendFunc
 
 	mu      sync.Mutex
-	results map[string]error // by path: nil when the app gave a complete answer
+	results map[string]error // by path: nil when the app gave an answer that counts
+	denied  map[string]bool  // by path: answered with 401 or 403
 	refused int
 }
 
 // ErrNotAsked means that the filter never got a request for a path.
 var ErrNotAsked = errors.New("not asked")
+
+// ErrNotJudged means that the app was too busy (429) or broken (5xx), so its answer says
+// nothing about a path.
+var ErrNotJudged = errors.New("not judged")
 
 // NewFilter starts a filter on 127.0.0.1 and a random port. allow decides about each
 // path that is plain. Close it when done, or cancel ctx.
@@ -55,7 +60,7 @@ func NewFilter(ctx context.Context, allow func(path string) bool, send SendFunc)
 	if err != nil {
 		return nil, err
 	}
-	f := &Filter{ln: ln, host: ln.Addr().String(), allow: allow, send: send, results: map[string]error{}}
+	f := &Filter{ln: ln, host: ln.Addr().String(), allow: allow, send: send, results: map[string]error{}, denied: map[string]bool{}}
 	f.srv = &http.Server{
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -103,8 +108,12 @@ func (f *Filter) handle(w http.ResponseWriter, r *http.Request) {
 	if err == nil && (reply.Status < 200 || reply.Status > 599) {
 		err = fmt.Errorf("status %d", reply.Status)
 	}
+	if err == nil && (reply.Status == http.StatusTooManyRequests || reply.Status >= 500) {
+		err = fmt.Errorf("%w: status %d", ErrNotJudged, reply.Status)
+	}
 	f.mu.Lock()
 	f.results[r.RequestURI] = err
+	f.denied[r.RequestURI] = err == nil && (reply.Status == http.StatusUnauthorized || reply.Status == http.StatusForbidden)
 	f.mu.Unlock()
 	if err != nil {
 		w.WriteHeader(http.StatusBadGateway)
@@ -131,8 +140,8 @@ func (f *Filter) Port() int { return f.ln.Addr().(*net.TCPAddr).Port }
 // URL is the address of the filter, without a slash at the end.
 func (f *Filter) URL() string { return "http://" + f.host }
 
-// Result is nil when the app gave a complete answer for a path. Otherwise it is
-// ErrNotAsked, or the sender's last error, which may quote the app.
+// Result is nil when the app gave an answer that counts for a path. Otherwise it is
+// ErrNotAsked, ErrNotJudged, or the sender's last error, which may quote the app.
 func (f *Filter) Result(path string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -141,6 +150,13 @@ func (f *Filter) Result(path string) error {
 		return ErrNotAsked
 	}
 	return err
+}
+
+// Denied says whether the app answered a path with 401 or 403.
+func (f *Filter) Denied(path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.denied[path]
 }
 
 // Refused counts the requests that were not passed on.

@@ -65,10 +65,16 @@ func load() ([]check, error) {
 	return list.Checks, nil
 }
 
+// Note says why a check has no result.
+type Note struct {
+	Title  string // of the check; no two checks share one
+	Reason string
+}
+
 // Run asks the app for the files and pages in our checks, without a login, through
 // send. program is the pinned Nuclei, already verified. notTested says why a check has
-// no result, by its title. When errors.Is(err, seal.ErrUnavailable), Nuclei did not run.
-func Run(ctx context.Context, program string, send guard.SendFunc) (found []model.Finding, notTested map[string]string, err error) {
+// no result, by its ID. When errors.Is(err, seal.ErrUnavailable), Nuclei did not run.
+func Run(ctx context.Context, program string, send guard.SendFunc) (found []model.Finding, notTested map[string]Note, err error) {
 	checks, err := load()
 	if err != nil {
 		return nil, nil, err
@@ -106,37 +112,43 @@ func arguments(target string, files map[string][]byte) []string {
 // runner runs Nuclei on target with files, and returns its output.
 type runner func(ctx context.Context, port int, files map[string][]byte, target string) ([]byte, error)
 
-func run(ctx context.Context, checks []check, send guard.SendFunc, e runner) ([]model.Finding, map[string]string, error) {
-	notTested := map[string]string{}
-	matches, missing, err := scan(ctx, checks, "", send, e)
+func run(ctx context.Context, checks []check, send guard.SendFunc, e runner) ([]model.Finding, map[string]Note, error) {
+	notTested := map[string]Note{}
+	first, err := scan(ctx, checks, "", send, e)
 	if err != nil {
 		return nil, nil, err
 	}
+	first.onlyDenied(checks)
 	var matched []check
 	for _, c := range checks {
-		if matches[c.ID] != "" {
+		if first.matches[c.ID] != "" {
 			matched = append(matched, c)
-		} else if missing[c.ID] != "" {
-			notTested[c.Title] = missing[c.ID]
+		} else if why := first.missing[c.ID]; why != "" {
+			notTested[c.ID] = Note{c.Title, why}
 		}
 	}
 	if len(matched) == 0 {
 		return nil, notTested, nil
 	}
 	// Some sites answer every address. Ask the same under an address that cannot exist.
-	same, missing, err := scan(ctx, matched, "/sqrt-"+strings.ToLower(rand.Text()), send, e)
+	second, err := scan(ctx, matched, "/sqrt-"+strings.ToLower(rand.Text()), send, e)
 	if err != nil {
 		return nil, nil, err
+	}
+	// An app may ask for a login everywhere else. But if it denied nothing before, a
+	// firewall probably started to block, and that says nothing about the made-up address.
+	if len(first.denied) == 0 {
+		second.onlyDenied(matched)
 	}
 	var found []model.Finding
 	for _, c := range matched {
 		switch {
-		case same[c.ID] != "":
-			notTested[c.Title] = "the site answers every address with the same kind of page, so this could not be judged"
-		case missing[c.ID] != "":
-			notTested[c.Title] = "it seemed to be there, but could not be compared with a made-up address: " + missing[c.ID]
+		case second.matches[c.ID] != "":
+			notTested[c.ID] = Note{c.Title, "the site answers every address with the same kind of page, so this could not be judged"}
+		case second.missing[c.ID] != "":
+			notTested[c.ID] = Note{c.Title, "it seemed to be there, but could not be compared with a made-up address: " + second.missing[c.ID]}
 		default:
-			path := matches[c.ID]
+			path := first.matches[c.ID]
 			found = append(found, model.Finding{
 				ID: c.ID, Class: c.Class, Title: c.Title, Why: c.Why, Fix: c.Fix, Severity: c.Severity,
 				Confidence: model.Likely, Producer: "nuclei", Location: model.Location{File: "GET " + path},
@@ -147,9 +159,29 @@ func run(ctx context.Context, checks []check, send guard.SendFunc, e runner) ([]
 	return found, notTested, nil
 }
 
-// scan runs checks below base. It returns the path that matched, and why a check
-// without a match has no result, both by check.
-func scan(ctx context.Context, checks []check, base string, send guard.SendFunc, e runner) (matches, missing map[string]string, err error) {
+// result is what one scan gave, by check.
+type result struct {
+	matches map[string]string // the path that matched
+	missing map[string]string // why a check without a match has no result
+	denied  map[string]bool   // checks with a path that got 401 or 403
+	open    bool              // whether any path got another answer that counts
+}
+
+// onlyDenied marks checks as not tested if the app answered nothing but 401 and 403: then
+// a login or a firewall answered, and not the app.
+func (r result) onlyDenied(checks []check) {
+	if r.open {
+		return
+	}
+	for _, c := range checks {
+		if r.denied[c.ID] && r.missing[c.ID] == "" {
+			r.missing[c.ID] = "every address is behind a login or a firewall"
+		}
+	}
+}
+
+// scan runs checks below base.
+func scan(ctx context.Context, checks []check, base string, send guard.SendFunc, e runner) (result, error) {
 	allowed := map[string]bool{}
 	files := map[string][]byte{}
 	for _, c := range checks {
@@ -160,32 +192,35 @@ func scan(ctx context.Context, checks []check, base string, send guard.SendFunc,
 	}
 	f, err := guard.NewFilter(ctx, func(p string) bool { return allowed[p] }, send)
 	if err != nil {
-		return nil, nil, err
+		return result{}, err
 	}
 	defer f.Close()
 	out, err := e(ctx, f.Port(), files, f.URL()+base)
 	if err != nil {
-		return nil, nil, err
+		return result{}, err
 	}
-	if matches, err = parse(out, checks, f.URL()+base); err != nil {
-		return nil, nil, err
+	r := result{missing: map[string]string{}, denied: map[string]bool{}}
+	if r.matches, err = parse(out, checks, f.URL()+base); err != nil {
+		return result{}, err
 	}
-	missing = map[string]string{}
 	for _, c := range checks {
-		if p := matches[c.ID]; p != "" {
-			if f.Result(base+p) != nil {
-				return nil, nil, fmt.Errorf("nuclei reported %s for a page that it did not get", c.ID)
-			}
-			continue
+		match := r.matches[c.ID]
+		if match != "" && f.Result(base+match) != nil {
+			return result{}, fmt.Errorf("nuclei reported %s for a page that it did not get", c.ID)
 		}
 		for _, p := range c.paths { // silence is not safety
-			if err := f.Result(base + p); err != nil {
-				missing[c.ID] = reason(err)
-				break
+			err := f.Result(base + p)
+			switch {
+			case err != nil && match == "" && r.missing[c.ID] == "":
+				r.missing[c.ID] = reason(err)
+			case err == nil && f.Denied(base+p):
+				r.denied[c.ID] = true
+			case err == nil:
+				r.open = true
 			}
 		}
 	}
-	return matches, missing, nil
+	return r, nil
 }
 
 // reason describes an error without quoting it, because it may hold text from the app.
@@ -195,6 +230,8 @@ func reason(err error) string {
 		return "Nuclei did not ask for it"
 	case errors.Is(err, guard.ErrTooLarge):
 		return "the answer was too large"
+	case errors.Is(err, guard.ErrNotJudged):
+		return "the app was too busy or gave an error"
 	case errors.Is(err, guard.ErrStopped):
 		return "the run was stopped before this"
 	}
