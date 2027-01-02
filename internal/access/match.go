@@ -517,6 +517,9 @@ func (w *work) one(p *parsed, at []int, route *regexp.Regexp, g map[string]strin
 			}
 		}
 		r := Route{Method: strings.ToUpper(method), Path: w.path(join(b.path, path)), File: p.name, Line: p.line(at[0]), FoundBy: w.Name}
+		if r.Method != "DELETE" {
+			r.Inputs = w.inputsIn(r.Method, r.Path, block+"\n"+body)
+		}
 		for _, c := range []string{Login, Admin, Owner} {
 			if slices.Contains(mine, c) {
 				r.Checks = append(r.Checks, c)
@@ -653,9 +656,25 @@ func (w *work) defined(here, home *parsed, handler, action string) *place {
 		}
 	} else if hit := in(here); hit != nil {
 		return hit
+	} else if p := w.imported(here, action); p != nil {
+		return in(p)
 	}
 	if len(all) == 1 {
 		return &all[0]
+	}
+	return nil
+}
+
+// imported finds the file that a name is imported from.
+func (w *work) imported(here *parsed, name string) *parsed {
+	if w.Import.Regexp == nil || len(w.functions[name]) < 2 {
+		return nil
+	}
+	word := regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`)
+	for _, m := range w.Import.FindAllStringSubmatch(here.text, -1) {
+		if word.MatchString(m[0]) {
+			return w.locate(here.name, w.Import.groups(m)["file"])
+		}
 	}
 	return nil
 }

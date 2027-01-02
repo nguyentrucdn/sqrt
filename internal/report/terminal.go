@@ -95,6 +95,9 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 		}
 		line("  Why:   %s", f.Why)
 		line("  Fix:   %s", f.Fix)
+		if again := repeats(g); again != "" {
+			line("  Repeat: %s", again)
+		}
 	}
 
 	line("")
@@ -111,7 +114,7 @@ func Terminal(w io.Writer, r model.ScanResult) error {
 // limits says what this kind of run never covers.
 func limits(r model.ScanResult) string {
 	if r.Target.Kind == "running app" {
-		return "Only access to these routes was tested. Run sqrt scan to check the code"
+		return "Only the running app was tested, and only what is listed here. Run sqrt scan to check the code"
 	}
 	return "Not tested: " + notTested
 }
@@ -178,7 +181,67 @@ func places(g []model.Finding) string {
 	return fmt.Sprintf("%s and %d more %s", strings.Join(shown[:maxPlaces], ", "), more, unit)
 }
 
+// repeats lists the commands that show a group of live findings again.
+func repeats(g []model.Finding) string {
+	var all []string
+	for _, f := range g {
+		if f.Repeat != "" && !slices.Contains(all, f.Repeat) {
+			all = append(all, f.Repeat)
+		}
+	}
+	if more := len(all) - maxPlaces; more > 0 {
+		return fmt.Sprintf("%s (and %d more)", strings.Join(all[:maxPlaces], "; "), more)
+	}
+	return strings.Join(all, "; ")
+}
+
+const (
+	maxReasons  = 20 // why single routes and inputs were not tested
+	maxSkipped  = 30 // routes and inputs for one reason
+	seeAllLines = "- not everything is shown here. To see it all, add --format html or --format json"
+)
+
+// writeNotTested joins the places that were left out for the same reason.
+func writeNotTested(line func(string, ...any), coverage []model.Coverage) {
+	places := map[string][]string{}
+	var reasons []string
+	for _, c := range coverage {
+		if len(places[c.Detail]) == 0 {
+			reasons = append(reasons, c.Detail)
+		}
+		places[c.Detail] = append(places[c.Detail], c.Where)
+	}
+	cut := false
+	for _, why := range reasons[:min(len(reasons), maxReasons)] {
+		at := places[why]
+		if len(at) == 1 {
+			line("! %s: %s: %s", model.NotTested, at[0], why)
+			continue
+		}
+		list := strings.Join(at[:min(len(at), maxSkipped)], ", ")
+		if more := len(at) - maxSkipped; more > 0 {
+			list, cut = fmt.Sprintf("%s and %d more", list, more), true
+		}
+		line("! %s: %s:\n    %s", model.NotTested, why, list)
+	}
+	if more := len(reasons) - maxReasons; more > 0 {
+		line("- %s: routes and inputs for %d more reasons", model.NotTested, more)
+		cut = true
+	}
+	if cut {
+		line(seeAllLines)
+	}
+}
+
 func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
+	var single []model.Coverage
+	coverage = slices.DeleteFunc(slices.Clone(coverage), func(c model.Coverage) bool {
+		one := c.Part == model.NotTested && c.Where != ""
+		if one {
+			single = append(single, c)
+		}
+		return one
+	})
 	shown, limit := map[string]int{}, map[string]int{}
 	var order []string
 	for _, c := range coverage {
@@ -188,7 +251,7 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 		if shown[c.Part]++; shown[c.Part] == 1 {
 			order = append(order, c.Part)
 		}
-		if c.Part == model.Withdrawn {
+		if c.Part == model.Withdrawn || c.Part == model.NotTested {
 			limit[c.Part] = len(coverage)
 		} else if c.Status != model.Completed {
 			limit[c.Part] = maxProblems
@@ -206,4 +269,5 @@ func writeCoverage(line func(string, ...any), coverage []model.Coverage) {
 			line("- %s: and %d more", p, n)
 		}
 	}
+	writeNotTested(line, single)
 }

@@ -4,7 +4,7 @@
   "needs": "(?:require\\(|from\\s+)['\"](?:express|fastify|koa-router|@koa/router|hono|restify|polka)['\"]",
   "routes": [
     {
-      "pattern": "(?im)\\b(?P<on>\\w*(?:app|router|routes?|server|api|fastify)\\w*)\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(](?P<handler>\\w+(?:\\.\\w+)?)\\s*\\)\\s*;?\\s*$)?"
+      "pattern": "(?im)\\b(?P<on>\\w*(?:app|router|routes?|server|api|fastify)\\w*)\\s*\\.\\s*(?P<method>get|post|put|patch|delete)\\s*\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(](?P<handler>\\w+(?:\\.\\w+)?)\\s*(?:\\(\\s*\\)\\s*)?\\)[\\s)]*;?\\s*$)?"
     },
     {
       "pattern": "(?i)\\b(?P<on>\\w+)\\s*\\.route\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*\\)",
@@ -51,5 +51,32 @@
       "pattern": "(?P<on>\\w+)\\s*\\.\\s*(?:use|route)\\(\\s*['\"`](?P<path>/[^'\"`]*)['\"`]\\s*,(?:[^;\\n]*?[\\s,(])?(?P<name>[\\w$]+)\\s*\\)"
     }
   ],
-  "router": "(?i)\\bRouter\\(|new\\s+(?:Koa)?Router\\b"
+  "router": "(?i)\\bRouter\\(|new\\s+(?:Koa)?Router\\b",
+  "inputs": {
+    "query": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.query\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.query(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.query\\b",
+      "(?:^|[^.\\w$])query\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\bc\\.req\\.query\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]",
+      "\\bsearchParams\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ],
+    "json": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.body\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.body(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.body\\b"
+    ],
+    "header": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.headers\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.headers(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.headers\\b",
+      "\\b(?:req|request|ctx|c\\.req)\\.(?:get|header)\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ],
+    "cookie": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.cookies\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.cookies(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.cookies\\b",
+      "\\bcookies\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ]
+  }
 }

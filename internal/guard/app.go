@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -48,9 +50,17 @@ type AppClient struct {
 	stopped error
 	full    error // the total was reached
 	health  health
-	remote  bool // needs a proof
+	good    *page // the first page that worked
+	missing int   // the status for an address that the app cannot have; 0 if not asked
+	remote  bool  // needs a proof
 	proof   Proof
 	proved  time.Time
+}
+
+// page is a request that can be sent again.
+type page struct {
+	path    string
+	headers map[string]string
 }
 
 // AppReply is an answer with any status. Redirects are not followed.
@@ -184,9 +194,49 @@ func (c *AppClient) Plain() bool { return c.plain }
 // Send makes one request, as soon as the limits allow. path must begin with a single slash.
 // DELETE is always refused.
 func (c *AppClient) Send(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
+	return c.send(ctx, method, path, headers, body, max, false)
+}
+
+// SendGuess is Send for an address that the app may not have, such as /.env. Some apps
+// answer every missing address with an error (5xx), which is not new trouble. So an
+// error does not count if a made-up address also gets one, and if a page that worked
+// before still works now. In all other cases it counts as it does in Send.
+func (c *AppClient) SendGuess(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
+	r, err := c.send(ctx, method, path, headers, body, max, true)
+	if err == nil && r.Status >= 500 && !c.usualError(ctx, max) && ctx.Err() == nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.stop(c.health.judge(method+" "+withoutQuery(path), r.Status, false))
+	}
+	return r, err
+}
+
+// usualError reports that an error for a missing address says nothing about the app.
+func (c *AppClient) usualError(ctx context.Context, max int64) bool {
+	c.mu.Lock()
+	good, missing := c.good, c.missing
+	c.mu.Unlock()
+	if good == nil {
+		return false
+	}
+	if missing == 0 {
+		r, _ := c.Send(ctx, http.MethodGet, "/sqrt-"+strings.ToLower(rand.Text()), nil, nil, max)
+		missing = r.Status
+		c.mu.Lock()
+		c.missing = missing
+		c.mu.Unlock()
+	}
+	if missing < 500 {
+		return false
+	}
+	r, _ := c.Send(ctx, http.MethodGet, good.path, good.headers, nil, max)
+	return r.Status > 0 && r.Status < 500
+}
+
+// send makes one request. An error (5xx) for a guess is left for the caller to judge.
+func (c *AppClient) send(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64, guess bool) (AppReply, error) {
 	if !goodPath(path) {
-		shown, _, _ := strings.Cut(path, "?") // the rest may be private
-		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, shown)
+		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, withoutQuery(path))
 	}
 	if strings.EqualFold(method, http.MethodDelete) { // the last line of defence
 		return AppReply{}, fmt.Errorf("%w: nothing is ever deleted", ErrBlocked)
@@ -220,15 +270,32 @@ func (c *AppClient) Send(ctx context.Context, method, path string, headers map[s
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	route, _, _ := strings.Cut(path, "?")
-	slower, trouble := c.health.add(method+" "+route, r.Status, time.Since(start), err != nil && !errors.Is(err, ErrTooLarge))
+	if c.good == nil && !guess && method == http.MethodGet && r.Status > 0 && r.Status < 500 {
+		c.good = &page{path, maps.Clone(headers)}
+	}
+	failed := err != nil && !errors.Is(err, ErrTooLarge)
+	slower, trouble := c.health.pace(r.Status, time.Since(start), failed)
 	if slower {
 		c.limits.every = min(2*c.limits.every, maxPause)
 	}
+	if trouble == "" && !(guess && r.Status >= 500) {
+		trouble = c.health.judge(method+" "+withoutQuery(path), r.Status, failed)
+	}
+	c.stop(trouble)
+	return r, err
+}
+
+// stop ends the run if there is trouble. The caller holds the lock.
+func (c *AppClient) stop(trouble string) {
 	if trouble != "" && c.stopped == nil {
 		c.stopped = fmt.Errorf("%w: %s", ErrStopped, trouble)
 	}
-	return r, err
+}
+
+// withoutQuery leaves out the part of a path that may be private.
+func withoutQuery(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	return path
 }
 
 // Stopped says why no more requests may be sent, or nil.
@@ -335,8 +402,9 @@ type health struct {
 	broken []bool          // for each of the last answers
 }
 
-// add takes one answer. It says whether to slow down, and why to stop, if so.
-func (h *health) add(route string, status int, took time.Duration, failed bool) (slower bool, trouble string) {
+// pace takes the time of one answer. It says whether to slow down, and why to stop, if
+// the app no longer answers.
+func (h *health) pace(status int, took time.Duration, failed bool) (slower bool, trouble string) {
 	if h.failed++; !failed {
 		h.failed = 0
 	}
@@ -361,6 +429,11 @@ func (h *health) add(route string, status int, took time.Duration, failed bool) 
 	if status == http.StatusTooManyRequests {
 		slower = true
 	}
+	return slower, ""
+}
+
+// judge takes the status of one answer. It says why to stop, if too many are new errors.
+func (h *health) judge(route string, status int, failed bool) (trouble string) {
 	// One page that never worked is not new trouble, however often it is asked.
 	worked, known := h.seen[route]
 	if h.seen == nil {
@@ -381,5 +454,5 @@ func (h *health) add(route string, status int, took time.Duration, failed bool) 
 	if n > maxBroken {
 		trouble = fmt.Sprintf("the app failed in %d of its last %d answers", n, len(h.broken))
 	}
-	return slower, trouble
+	return trouble
 }

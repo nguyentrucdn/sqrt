@@ -53,7 +53,7 @@ const (
 )
 
 // SchemaVersion is the version of the JSON result format.
-const SchemaVersion = "1.1"
+const SchemaVersion = "1.2"
 
 // Target is what the user asked to scan.
 type Target struct {
@@ -90,6 +90,7 @@ type Finding struct {
 	Severity       Level      `json:"severity"`
 	Confidence     Confidence `json:"confidence"`
 	Location       Location   `json:"location"`
+	Repeat         string     `json:"repeat,omitempty"` // the command that shows a live finding again
 	KnownExploited bool       `json:"known_exploited"`
 	Malicious      bool       `json:"malicious"`
 	// Experimental is set by the core: this class has not passed the tests for a core class yet.
@@ -131,6 +132,7 @@ type Coverage struct {
 	Part     string `json:"part"`
 	Status   Status `json:"status"`
 	Required bool   `json:"required"`
+	Where    string `json:"where,omitempty"` // the route, input or test; empty for a whole part
 	Detail   string `json:"detail,omitempty"`
 }
 
@@ -168,3 +170,7 @@ type Hider interface{ AddHidden(Location) }
 // Withdrawn is the part of the coverage that names what the AI took back. Every report
 // shows all of it, because a clever target could have talked the AI out of it.
 const Withdrawn = "withdrawn by the AI after a second look"
+
+// NotTested is the part of the coverage that lists what a live test left out. Without a
+// Where, such a line is about a whole class or step, and every report shows it.
+const NotTested = "not tested"

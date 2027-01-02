@@ -46,6 +46,7 @@ const usage = `Usage:
   sqrt test --app <folder> --url URL send harmless attacks to your running app to prove injection flaws
   sqrt setup                     install the scanning engines
   sqrt setup --offline           download lists of known flaws (about 320 MB), to scan without internet
+  sqrt setup --nuclei            let sqrt test look for more exposed files (optional, macOS only, about 47 MB)
   sqrt setup --ai SERVICE        let an AI review code too (optional)
   sqrt version                   show the version
 
@@ -124,6 +125,7 @@ type app struct {
 	aiFile  string // AI settings; empty for none
 	servers string // file with proofs and answers about the apps under test
 	server  func(context.Context, string, guard.Proof) (*guard.AppClient, error)
+	nuclei  nucleiFunc // optional
 	data    deps.Data
 	offline func() map[string]core.Check // checks that replace those which need the internet
 }
@@ -170,6 +172,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		aiFile:  filepath.Join(conf, "sqrt", "ai.json"),
 		servers: filepath.Join(conf, "sqrt", "servers.json"),
 		server:  guard.Server,
+		nuclei:  sealedNuclei(m),
 		data:    data,
 		offline: func() map[string]core.Check {
 			local := m

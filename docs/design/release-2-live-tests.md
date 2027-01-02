@@ -1,6 +1,6 @@
 # Release 2, part 1: attack tests on a running app
 
-Date: 2027-01-02. Status: **approved 2027-01-02.**
+Date: 2027-01-02. Status: **approved 2027-01-02, and built in part.** Sections 1 to 11 are the approved design, corrected where the program works differently. Section 13 lists what is **not built**.
 
 Release 2 has three parts, each with its own design: **(1) attack tests on a running app**, (2) Docker images, (3) a sealed sandbox for unknown apps. This covers part 1 only.
 
@@ -53,13 +53,13 @@ Everything else is a design choice open to correction.
 ## 5. What the user sees
 
 ```
-$ sqrt test https://staging.myapp.com --app ./my-app
+$ sqrt test --url https://staging.myapp.com --app ./my-app
 Not tested yet. To prove you control this server, put a file on it:
   address:  https://staging.myapp.com/.well-known/sqrt-7f3a9c.txt
   content:  sqrt-proof 5d21…
 Then run the same command again.
 
-$ sqrt test https://staging.myapp.com --app ./my-app
+$ sqrt test --url https://staging.myapp.com --app ./my-app
 Proof found. This will send up to 5,000 requests, at most 5 a second.
 It only reads, but an app can change data when a page is opened.
 Is staging.myapp.com a TEST server, with no real customers? Type its name to continue:
@@ -69,8 +69,8 @@ RISK: HIGH   1 reason
 
 ✗ Search runs database commands typed by a visitor      CONFIRMED
   GET /search?q=
-  Found: a true condition returned 12 items, a false one 0, three times in a row
-  Repeat: sqrt test … --only "GET /search"
+  Found: an always-true condition returned the normal answer, while an always-false one returned a different one
+  Repeat: sqrt test ... --only "GET /search"
 ? NOT TESTED: server-side requests (the server cannot call back to this computer)
 ```
 
@@ -79,11 +79,11 @@ RISK: HIGH   1 reason
 | `--app FOLDER` | The app's code. Gives the routes, inputs and `sqrt-access.json` |
 | `--allow-changes` | Also send requests that can change data (section 7). Asks again |
 | `--only "METHOD /path"` | Test one route |
-| `--max-requests N` | Lower the limit. It cannot be raised above the built-in one |
+| `--max-requests N` | Lower the limit. It cannot be raised above the built-in one. **Not built** |
 | `--confirm-test-server HOST` | For scripts, replaces the question, for both kinds of address |
 
 - `sqrt access` keeps working. It uses the same sender, so it can also reach a proved test server.
-- Without `--app`, sqrt reads links and forms from the app's own pages, starting at `/`, up to 200 pages on the same address. The report says that routes may be missing.
+- **Not built:** without `--app`, sqrt reads links and forms from the app's own pages, starting at `/`, up to 200 pages on the same address. The report says that routes may be missing. Today `--app` is required.
 - Accounts A, B and admin come from the same environment variables as today. Without them, only tests that need no login run, and the rest are NOT TESTED.
 
 ## 6. Who may be tested
@@ -109,7 +109,11 @@ Two kinds of address exist. Everything else is refused.
 
 **This computer is not always safe.** A local address can be a tunnel to another server, and a local app can use a live database. sqrt cannot see this, so it asks, and the question says so.
 
-**Health.** The sender measures normal response time first. It halves its speed when the app slows to three times normal, and stops after 10 failed connections in a row, or when more than 30% of the last 50 answers are new server errors that the attack input does not explain.
+**Health.** The sender measures normal response time first. It halves its speed when the app slows to three times normal, and stops after 10 failed connections in a row, or when more than 15 of the last 50 answers are new trouble. New trouble is a failed connection, or a server error (5xx) for an address that worked before or was not asked before.
+
+**Guessed addresses.** Some apps answer 500 for every address they do not have, and the tests for exposed files ask for many of those. A server error for such a guess is not new trouble if two things hold: a made-up address also gets a server error, and the first page that worked in this run, asked again right after the error, still works. So an app that worked and starts to fail still stops the run. Guesses that got an error are NOT TESTED, never clean.
+
+After a stop or an interruption, the report names every route, input and group of tests that was not finished, with the reason.
 
 ## 7. What is tested
 
@@ -117,32 +121,32 @@ Two kinds of address exist. Everything else is refused.
 
 **What a default run sends**
 - Only GET and HEAD, with two exceptions: logging in, and logging out of a session that sqrt itself started.
-- So injection through forms and JSON bodies is **not tested by default**, and the report says so. This needs `--allow-changes`, or `"reads_only": true` on a route in the map, for example a search that uses POST.
-- On a route that may write, sqrt never sends a condition that is always true, because that could change every row. It uses conditions that match nothing, errors, sums and delays.
+- So injection through forms and JSON bodies is **not tested**, and the report names each such input. Only `"reads_only": true` on a route in the map allows it, for example for a search that uses POST. Testing it on routes that write, with `--allow-changes`, is **not built**.
+- When that is built: on a route that may write, sqrt never sends a condition that is always true, because that could change every row. It uses conditions that match nothing, errors, sums and delays.
 
 | Class | Test | CONFIRMED when | Changes |
 |---|---|---|---|
-| B1 SQL and NoSQL injection | True and false conditions; database errors; a 3-second delay as a last resort | True and false differ the same way 3 times, or the delay follows the input 3 times. An error alone is LIKELY | |
-| B2 Command injection | Ask the shell to do a sum; short delay | The sum's answer appears, or the delay follows the input 3 times | |
-| B3 Template and code injection | Ask the template to do a sum | The answer appears and the typed text does not | |
+| B1 SQL injection (NoSQL: not built) | True and false conditions; database errors | A true condition gives the normal answer and a false one does not, twice. An error alone is LIKELY, and only after the conditions were tried | |
+| B2 Command injection | Ask the shell to do a sum; short delay | The sum's answer appears twice, or a 3-second delay follows the input twice | |
+| B3 Template and code injection | Ask the template to do a sum | The answer appears twice and the typed text does not | |
 | B4 Cross-site scripting | Harmless marker with special characters | Never: no browser is used. An unescaped marker where a browser would run it is LIKELY | |
 | B6 Path traversal | Read a standard, harmless system file | Its known first line appears. Only that line is kept | |
 | B7 Server-side requests | Give a one-time address on this computer | The app calls it | |
-| B8 File upload | Upload a harmless text file with a risky name | It can be opened again as a runnable type | Yes |
-| B9 XML external entities | One-time address on this computer | The app calls it | Yes |
-| B10 Header injection | Line break with a marker header | The marker comes back as a header | |
+| B8 File upload, **not built** | Upload a harmless text file with a risky name | It can be opened again as a runnable type | Yes |
+| B9 XML external entities, **not built** | One-time address on this computer | The app calls it | Yes |
+| B10 Header injection, **not built** | Line break with a marker header | The marker comes back as a header | |
 | B12 Open redirect | Outside address in redirect inputs | The answer sends the visitor there | |
 | A4 Login bypass | Other spellings and headers for GET routes that need login | Content private to A is returned without login | |
 | A5 Hidden fields | Look for password or token fields in answers. With changes: send extra fields such as a role | A value shaped like a password hash or key appears outside a login answer, or the extra value was kept. A field name alone is LIKELY | Partly |
 | A6 No attempt limit | 6 wrong passwords on account B, last in the run | Never: LIKELY if all 6 are answered alike | Yes |
-| A7 Sessions and tokens | Token with no signature or a changed one; an expired token, if the user supplies one; old session after logout; cookie settings | The bad token or old session still returns private content | |
-| A8 Cross-site request forgery | A change the user wrote in the map, sent as if from another site, but only in a form that a real browser would send | The change happened | Yes |
+| A7 Sessions and tokens | Token with no signature or a changed one, only if the login is a JWT bearer token; cookie settings, which are LIKELY. **Not built:** an expired token, and an old session after logout | The bad token still returns private content | |
+| A8 Cross-site request forgery, **not built** | A change the user wrote in the map, sent as if from another site, but only in a form that a real browser would send | The change happened | Yes |
 | A10 Skipped step | The final action of a flow written in the map, without the earlier steps | The app accepted it, and the `result` page shows the expected value or text | Yes |
-| C1, C3 Debug pages and exposed files | Nuclei checks, plus our own for `.git`, `.env` and source maps | Our own check sees the file's known structure. Nuclei alone is LIKELY | |
-| C2 Browser protections | Headers, and a foreign origin | The header is missing or the origin is accepted with login | |
-| C5 Forgotten APIs | Documented or older routes that the code does not list | Never: LIKELY if it gives an answer different from a made-up address | |
-| C6 Leaks in errors | Errors caused by the tests above | A stack trace or internal path appears | |
-| H1 Race condition | One change from the map, 5 at once. This computer only | The `result` page shows that it took effect more often than `allowed` | Yes |
+| C1, C3 Debug pages and exposed files | Nuclei checks, plus our own for `.git`, `.env`, `.DS_Store` and two debug pages. **Not built:** source maps | Our own check sees the file's known structure. Nuclei alone is LIKELY | |
+| C2 Browser protections | Headers of one HTML page (nosniff, frame protection, and HSTS on https), and a foreign origin | The header is missing twice: one LOW finding for the app. Or a private answer is shared twice with a foreign origin, for only the cookies that a browser would send (see below) | |
+| C5 Forgotten APIs, **not built** | Documented or older routes that the code does not list | Never: LIKELY if it gives an answer different from a made-up address | |
+| C6 Leaks in errors | Errors caused by the injection tests, and the normal answer of a route with a login | Never: a stack trace or internal path is LIKELY, once for each route | |
+| H1 Race condition, **not built** | One change from the map, 5 at once. This computer only | The `result` page shows that it took effect more often than `allowed` | Yes |
 | H3 Forged webhook | A webhook from the map without a valid signature | The app accepted it, and the `result` page shows the expected value or text | Yes |
 
 **Left out of part 1, although the roadmap lists them for release 2**
@@ -155,17 +159,24 @@ Two kinds of address exist. Everything else is refused.
 | A9 database row rules | Supabase usually runs at a separate address, which needs its own proof and design | Policy files, release 1 |
 | C8 failing open, D3, D4, I7 | Need network interception or service-specific tests | Code rules and AI |
 
-The roadmap numbers will be corrected when part 1 is approved.
+Every run names the classes that are not built. The [roadmap](../roadmap.md) shows the corrected numbers.
 
-**Inputs.** `sqrt-access.json` gains these optional fields: `inputs` for each route (name; place: path, query, header, cookie, form or JSON; and a normal example value), `reads_only` and `webhook` on a route, `flows` (ordered steps, for A10), and a `logout` path. sqrt fills `inputs` from framework packs, OpenAPI files, and forms and links. The user can correct them. Maps from release 1 still work.
+**Inputs.** `sqrt-access.json` gains these optional fields: `inputs` for each route (name; place: path, query, header, cookie, form or JSON; and a normal example value), `reads_only` and `webhook` on a route, and `flows` (ordered steps, for A10). sqrt fills `inputs` from framework packs, OpenAPI files, and the query in an example. **Not built:** a `logout` path, and inputs from forms and links. The user can correct them. Maps from release 1 still work.
 
 **Proving a change.** An answer of "200 OK" does not prove that something happened. Each change test in the map therefore has a `result`: a page to read before and after, the field or text to look for, and how often it is `allowed` to change. For a field, `becomes` names the value expected after the change. Without a `result`, the test is NOT TESTED. Without `becomes`, A10 and H3 are at most LIKELY when a field changed. An accepted request without a visible change is NOT TESTED, because an earlier run may have left the change there.
 
-**Forged requests (A8)** follow browser rules. The test runs only if login uses a cookie that a browser would attach from another site, and the request needs no permission check first. Otherwise the report says the browser protects it. If the cookie came from an environment variable, its settings are unknown, so the result is at most LIKELY.
+**Open sharing with other websites (C2).** A website can read private data only with a login that the browser sends by itself. So the proof is a request with only the cookies that a browser sends from another site: `SameSite=None` and `Secure`, and not `Partitioned`, as the app's own `Set-Cookie` says.
+- It is CONFIRMED and HIGH if that request gets user A's private answer and permission to share it, twice.
+- If the cookie's settings were not seen, or `SameSite` is missing, it is LIKELY and MEDIUM, because browsers differ.
+- If the login is a token, or the browser would hold the cookie back, it is LIKELY and LOW. The app still trusts every website, and only the login protects it: for example, other addresses under the same main domain count as the same site.
 
-**Logout (A7)** uses a separate session that sqrt opens with the account's password, at the end of the run. It never ends a session the user supplied.
+**Forged requests (A8), not built,** follow browser rules. The test runs only if login uses a cookie that a browser would attach from another site, and the request needs no permission check first. Otherwise the report says the browser protects it. If the cookie came from an environment variable, its settings are unknown, so the result is at most LIKELY.
 
-**Order.** With `--app`, sqrt first runs the code rules, which takes seconds to minutes. It does not run AI or read earlier reports. Inputs that a rule suspects come first, so the request limit is spent where it matters. If a live test proves a suspicion, they become one finding. A test that finds nothing never lowers or removes a finding.
+**Logout (A7), not built,** uses a separate session that sqrt opens with the account's password, at the end of the run. It never ends a session the user supplied.
+
+**Order.** Injection, login tests, browser headers, our own list of exposed files, then the change tests. Nuclei comes last, because it asks for many addresses that most apps do not have. `sqrt test` does not run the code rules or AI, and does not read earlier reports. A test that finds nothing never lowers or removes a finding.
+
+**Not built:** running the code rules first, testing the inputs that they suspect first, and joining a proved suspicion with the finding in the code.
 
 **Attack inputs** are harmless by design: sums, markers, short delays, conditions. None writes, deletes, installs or opens a shell. Each one is listed in a single file so that it can be reviewed.
 
@@ -184,8 +195,8 @@ Routes whose names suggest an action, such as `/logout`, are skipped as today, u
 ```
 
 - **All traffic leaves through the sender** in `internal/guard`, which enforces section 6. Tests plan requests and judge answers; they never open a connection.
-- It identifies itself as `sqrt-scanner` and keeps a log of time, method, path, test name and status. The log holds no passwords, tokens or answers.
-- Answers over 5 MB are cut, and the test is reported as not done.
+- It identifies itself as `sqrt-scanner`. The command prints a log of method, path and status. The log holds no passwords, tokens or answers.
+- Answers over 5 MB are not used. The tests for exposed files then say NOT TESTED. The injection tests do not say so yet.
 
 **Nuclei**
 - Pinned to an exact version and checksum like the other engines: 3.11.1, or newer once public for two weeks. Never below 3.10.0, which fixed five published flaws. About 55 MB more at setup. It is optional: without it, those checks are NOT TESTED.
@@ -200,12 +211,14 @@ Routes whose names suggest an action, such as `/logout`, are skipped as today, u
 Live findings use the existing result format, ratings and reports.
 
 - **CONFIRMED** needs the proof in section 7, seen again in a second, separate attempt. Tests that change data run once, because some actions cannot be repeated; the before and after readings are their proof. **LIKELY** means strong signs without proof.
-- Each finding gives the route, input, a short piece of evidence and the `--only` command to repeat it. Tokens and private data are masked.
-- Every route and class that could not be tested is listed with the reason. A run that stopped early, or that tested no route, is **INCOMPLETE**.
+- Each finding gives the route, input, a short piece of evidence and the command to repeat it, with `--only` if it belongs to one route. Tokens, private data and query values are left out.
+- Every route and class that could not be tested is listed with the reason. The text report joins equal reasons and never cuts a line about a whole class or step. If it shortens a list of routes, it says by how many and how to see all. A run that stopped early, or that tested no route, is **INCOMPLETE**.
 - Exit codes do not change.
 - Nothing from the running app is sent to an AI.
 
 ## 10. Testing and success
+
+These are the goals. What was really measured is in [accuracy.md](../accuracy.md).
 
 - The sample shops in Go, JavaScript, Python, Java and Ruby gain a vulnerable and a fixed version of each class that fits them. **Every planted flaw in the "CONFIRMED when" column is found, and no fixed version is flagged.**
 - Each class in section 7 has at least one vulnerable and one fixed sample before it is called supported. Others are marked EXPERIMENTAL.
@@ -224,7 +237,7 @@ Live findings use the existing result format, ratings and reports.
 | 2 | Inputs and injection tests | Prove injection flaws |
 | 3 | Login, session and token tests | Prove login flaws |
 | 4 | Settings and exposed files, with sealed Nuclei | Find leaked files and debug pages |
-| 5 | Tests that change data | Prove skipped steps, forged requests and races |
+| 5 | Tests that change data | Prove skipped steps, extra fields and forged webhooks. Forged requests and races were planned here, but are not built |
 | 6 | Accuracy and release | Trust published figures, in version 0.2.0 |
 
 Milestone 4 begins by proving the seal on both systems. If Linux cannot be sealed on common versions, we ship Nuclei checks for macOS only and say so, rather than weaken the rule.
@@ -232,3 +245,22 @@ Milestone 4 begins by proving the seal on both systems. If Linux cannot be seale
 ## 12. Left to the builder
 
 Package layout, exact attack inputs, which Nuclei checks to include, report wording, and how Linux sealing is done, within the limits above.
+
+## 13. Not built
+
+Every run names these classes, except the delay for B1.
+
+**Classes**
+- A8 forged requests, B8 file upload, B9 XML, H1 races, C5 forgotten APIs
+- A7: expired tokens, and old sessions after logout
+- B1: NoSQL, and a delay as proof
+- B10 header injection: the standard HTTP client does not send the line break that it needs. The report says so once
+- C3: source maps
+
+**Injection into routes that write.** `--allow-changes` does not test inputs in forms and JSON bodies. The report names each one as not tested.
+
+**Around the tests**
+- Code rules first, suspected inputs first, and one finding for a suspicion and its proof
+- Finding routes by following links when there is no `--app`, and inputs from forms
+- `--max-requests`
+- Sealing Nuclei on Linux

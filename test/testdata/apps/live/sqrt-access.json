@@ -1,0 +1,23 @@
+{
+  "help": [],
+  "confirmed": true,
+  "login": {"path": "/login", "format": "json", "fields": {"user": "{user}", "password": "{password}"}},
+  "routes": [
+    {"method": "GET", "path": "/search", "who": "public", "example": "/search?q=tea", "inputs": [{"name": "q", "place": "query", "example": "tea"}]},
+    {"method": "GET", "path": "/size", "who": "public", "inputs": [{"name": "name", "place": "query", "example": "notes.txt"}]},
+    {"method": "GET", "path": "/greet", "who": "public", "inputs": [{"name": "text", "place": "query", "example": "Hello"}]},
+    {"method": "GET", "path": "/page", "who": "public", "inputs": [{"name": "title", "place": "query", "example": "News"}]},
+    {"method": "GET", "path": "/file", "who": "public", "inputs": [{"name": "name", "place": "query", "example": "notes.txt"}]},
+    {"method": "GET", "path": "/fetch", "who": "public", "inputs": [{"name": "url", "place": "query", "example": "http://127.0.0.1:1/"}]},
+    {"method": "GET", "path": "/go", "who": "public", "inputs": [{"name": "next", "place": "query", "example": "/home"}]},
+    {"method": "GET", "path": "/profile", "who": "login"},
+    {"method": "GET", "path": "/account", "who": "login"},
+    {"method": "GET", "path": "/data", "who": "login"},
+    {"method": "GET", "path": "/me", "who": "login"},
+    {"method": "POST", "path": "/settings/update", "who": "login", "body": {"name": "Ann"}, "result": {"path": "/settings", "field": "role"}},
+    {"method": "POST", "path": "/webhook/pay", "who": "public", "webhook": {"path": "/webhook/pay", "body": {"amount": 1}, "signature_header": "X-Signature"}, "result": {"path": "/webhook/status", "field": "status", "becomes": "received"}}
+  ],
+  "flows": [
+    {"name": "checkout", "steps": [{"method": "POST", "path": "/cart/add", "body": {"item": "1"}}, {"method": "POST", "path": "/checkout/pay"}], "result": {"path": "/checkout/status", "field": "status", "becomes": "paid"}}
+  ]
+}

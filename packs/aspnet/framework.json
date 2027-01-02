@@ -49,5 +49,25 @@
     {
       "pattern": "(?:var|RouteGroupBuilder)\\s+(?P<name>\\w+)\\s*=\\s*(?P<on>\\w+)\\.MapGroup\\(\\s*\"(?P<path>[^\"]*)\"\\s*\\)"
     }
-  ]
+  ],
+  "inputs": {
+    "query": [
+      "\\[FromQuery\\(\\s*Name\\s*=\\s*\\\"(?P<name>[^\\\"]+)\\\"",
+      "\\[FromQuery\\]\\s*[\\w.<>?\\[\\]]+\\s+(?P<name>\\w+)",
+      "\\bRequest\\.Query\\[\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ],
+    "form": [
+      "\\[FromForm\\(\\s*Name\\s*=\\s*\\\"(?P<name>[^\\\"]+)\\\"",
+      "\\[FromForm\\]\\s*[\\w.<>?\\[\\]]+\\s+(?P<name>\\w+)",
+      "\\bRequest\\.Form\\[\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ],
+    "header": [
+      "\\[FromHeader\\(\\s*Name\\s*=\\s*\\\"(?P<name>[^\\\"]+)\\\"",
+      "\\[FromHeader\\]\\s*[\\w.<>?\\[\\]]+\\s+(?P<name>\\w+)",
+      "\\bRequest\\.Headers\\[\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ],
+    "cookie": [
+      "\\bRequest\\.Cookies\\[\\s*\\\"(?P<name>[^\\\"]+)\\\""
+    ]
+  }
 }

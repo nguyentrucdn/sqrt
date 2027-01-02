@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -21,6 +22,7 @@ type Auth struct {
 // send must NOT add A's credentials: RunAuth adds them only where it means to.
 func RunAuth(ctx context.Context, send Send, auth Auth, routes []access.Route) (found []model.Finding, notTested map[string]string) {
 	notTested = map[string]string{}
+	send, ended := watch(send)
 	seen := map[string]bool{}
 	add := func(f *model.Finding, at string) {
 		if f == nil {
@@ -39,9 +41,6 @@ func RunAuth(ctx context.Context, send Send, auth Auth, routes []access.Route) (
 	}
 	scannedLeak := false
 	for _, r := range routes {
-		if ctx.Err() != nil {
-			break
-		}
 		if r.Method != "GET" && r.Method != "HEAD" {
 			continue
 		}
@@ -52,11 +51,30 @@ func RunAuth(ctx context.Context, send Send, auth Auth, routes []access.Route) (
 		if !ok {
 			continue
 		}
-		at := r.Method + " " + r.Path
+		at := r.Name()
+		if len(auth.Headers) == 0 {
+			notTested[at] = "the login tests need user A's account, such as SQRT_A_TOKEN"
+			continue
+		}
+		if ctx.Err() != nil {
+			notTested[at] = interrupted
+			continue
+		}
+		if ended() != "" {
+			notTested[at] = ended()
+			continue
+		}
+		if len(jwtParts(auth.Headers)) == 0 {
+			notTested["A7 token tests"] = "user A's login is not a JWT bearer token, so changed and unsigned tokens were not tried"
+		}
 		req := Request{Method: r.Method, Path: path, Headers: map[string]string{}}
 		valid := send(ctx, withHeaders(req, auth.Headers))
 		anon := send(ctx, req)
 		anon2 := send(ctx, req)
+		if ended() != "" {
+			notTested[at] = ended()
+			continue
+		}
 		if busy(anon) || busy(anon2) {
 			notTested[at] = "a stranger was rate-limited or the app errored, so a baseline could not be set"
 			continue
@@ -67,13 +85,16 @@ func RunAuth(ctx context.Context, send Send, auth Auth, routes []access.Route) (
 		}
 		add(loginBypass(ctx, send, req, valid, anon), at)
 		add(tokenTamper(ctx, send, req, auth.Headers, valid, anon), at)
-		add(corsOpen(ctx, send, req, auth.Headers), at)
+		add(corsOpen(ctx, send, req, auth, valid, anon), at)
 		add(secretFields(valid), at)
 		if !scannedLeak {
 			if f := errorLeak(valid); f != nil {
 				add(f, at)
 				scannedLeak = true
 			}
+		}
+		if ended() != "" {
+			notTested[at] = ended()
 		}
 	}
 	return found, notTested
@@ -128,6 +149,7 @@ func loginBypass(ctx context.Context, send Send, req Request, valid, anon Reply)
 	}
 	for _, variant := range []string{path + "/", path + "/.", strings.ToUpper(path), path + "/%2e"} {
 		r := req
+		r.Guess = true
 		r.Path = variant + queryOf(req.Path)
 		try = append(try, r)
 	}
@@ -149,16 +171,22 @@ func queryOf(path string) string {
 	return ""
 }
 
-func tokenTamper(ctx context.Context, send Send, req Request, auth map[string]string, valid, anon Reply) *model.Finding {
-	bearer := ""
+// jwtParts returns the three parts of a JWT bearer token, or nothing for another login.
+func jwtParts(auth map[string]string) []string {
 	for k, v := range auth {
 		if strings.EqualFold(k, "Authorization") && strings.HasPrefix(v, "Bearer ") {
-			bearer = strings.TrimPrefix(v, "Bearer ")
+			if parts := strings.Split(strings.TrimPrefix(v, "Bearer "), "."); len(parts) == 3 {
+				return parts
+			}
 		}
 	}
-	parts := strings.Split(bearer, ".")
-	if len(parts) != 3 {
-		return nil // not a JWT; opaque tokens cannot be tampered this way
+	return nil
+}
+
+func tokenTamper(ctx context.Context, send Send, req Request, auth map[string]string, valid, anon Reply) *model.Finding {
+	parts := jwtParts(auth)
+	if parts == nil {
+		return nil // other tokens cannot be changed in a way that should be noticed
 	}
 	for _, bad := range jwtVariants(parts) {
 		r := withHeaders(req, map[string]string{"Authorization": "Bearer " + bad})
@@ -192,29 +220,6 @@ func jwtVariants(parts []string) []string {
 		out = append(out, parts[0]+"."+parts[1]+"."+base64.RawURLEncoding.EncodeToString(raw))
 	}
 	return out
-}
-
-const foreignOrigin = "https://evil.sqrt-test.invalid"
-
-func corsOpen(ctx context.Context, send Send, req Request, auth map[string]string) *model.Finding {
-	r := withHeaders(req, auth)
-	r.Headers["Origin"] = foreignOrigin
-	reply := send(ctx, r)
-	acao := hget(reply.Headers, "Access-Control-Allow-Origin")
-	acac := strings.EqualFold(hget(reply.Headers, "Access-Control-Allow-Credentials"), "true")
-	if acao == foreignOrigin && acac {
-		return finding("C2", "open-cors", "Another website can read this data with the user's login", model.Confirmed, model.High,
-			"the app told the browser to share this answer with "+foreignOrigin+" together with the user's credentials",
-			"Any website can read a logged-in user's data from this app in that user's browser.",
-			"Reflect only origins you trust in Access-Control-Allow-Origin, and never with credentials for all.")
-	}
-	if acao == "*" {
-		return finding("C2", "wide-cors", "This data is shared with every website", model.Likely, model.Medium,
-			"the app sets Access-Control-Allow-Origin to * on a route that needs a login",
-			"Any website can read this answer, though not with the user's credentials.",
-			"Share only with origins you trust, not with *.")
-	}
-	return nil
 }
 
 func cookieFlags(setCookies []string) *model.Finding {
@@ -272,10 +277,53 @@ var stackTrace = regexp.MustCompile(`(?i)traceback \(most recent call last\)|at 
 
 func errorLeak(valid Reply) *model.Finding {
 	if m := stackTrace.FindString(bodyText(valid)); m != "" {
-		return finding("C6", "error-leak", "An answer reveals internal details", model.Likely, model.Low,
-			"an answer contained what looks like a stack trace or internal file path",
-			"Internal details in answers help an attacker learn how the app is built.",
-			"Return a short error to users and keep the details in server logs only.")
+		return errorLeakFinding("an answer contained what looks like a stack trace")
 	}
 	return nil
+}
+
+func errorLeakFinding(evidence string) *model.Finding {
+	return finding("C6", "error-leak", "An answer reveals internal details", model.Likely, model.Low, evidence,
+		"Internal details in answers help an attacker learn how the app is built.",
+		"Return a short error to users and keep the details in server logs only.")
+}
+
+// Places in source code, as error messages show them. Without a line number, the folder
+// must be one that only a server has.
+var (
+	codePlace  = regexp.MustCompile(`(?:^|[\s"'(=])((?:/|[A-Za-z]:\\)[\w./\\-]*\.(?:py|rb|erb|php|[cm]?js|ts|go|java|kt|cs|cshtml))(?:"?,? (?:on )?line \d|:line \d|:\d|\(\d)`)
+	serverPath = regexp.MustCompile(`(?:^|[\s"'(=])(/(?:Users|var/www|srv|usr/src|(?:home|opt|app)/[\w./-]+\.(?:py|rb|php|[cm]?js|ts|go|java|cs))\b[\w./-]*)`)
+)
+
+// internals returns the part of an answer that shows a stack trace or, in an error, a
+// path on the server. What the request itself named does not count.
+func internals(req Request, r Reply) string {
+	text := bodyText(r)
+	if m := stackTrace.FindString(text); m != "" {
+		return m
+	}
+	asked, _ := url.PathUnescape(req.Path)
+	for _, re := range []*regexp.Regexp{codePlace, serverPath} {
+		if m := re.FindStringSubmatch(text); m != nil && r.Status >= 400 && !strings.Contains(req.Path+" "+asked, m[1]) {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// watchErrors looks for internal details (C6) in the answers that the tests of one input
+// cause. The normal answer must not have any.
+func watchErrors(send Send, s Spot) (watched Send, leaks func() *model.Finding) {
+	var f *model.Finding
+	checked := false
+	return func(ctx context.Context, r Request) Reply {
+		reply := send(ctx, r)
+		if !checked && reply.Err == nil && internals(r, reply) != "" {
+			checked = true
+			if normal := send(ctx, s.Base); normal.Err == nil && internals(s.Base, normal) == "" {
+				f = errorLeakFinding("an answer to a test of " + s.In.Name + " showed what looks like a stack trace or a path on the server")
+			}
+		}
+		return reply
+	}, func() *model.Finding { return f }
 }

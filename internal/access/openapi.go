@@ -21,8 +21,9 @@ func openAPI(f source) (out []Route) {
 	if !apiMark.MatchString(f.text) {
 		return nil
 	}
-	add := func(method, p string, line int) {
-		out = append(out, Route{Method: strings.ToUpper(method), Path: p, File: f.name, Line: line, FoundBy: "openapi"})
+	var doc apiDoc
+	add := func(method, base, p string, line int) {
+		out = append(out, Route{Method: strings.ToUpper(method), Path: join(base, p), File: f.name, Line: line, FoundBy: "openapi", Inputs: doc.inputs(p, method)})
 	}
 	var v struct {
 		BasePath string
@@ -32,15 +33,18 @@ func openAPI(f source) (out []Route) {
 		if json.Unmarshal([]byte(f.text), &v) != nil {
 			return nil
 		}
+		json.Unmarshal([]byte(f.text), &doc)
 		for p, item := range v.Paths {
 			for m := range item {
 				if apiVerbs.MatchString(m) {
-					add(m, join(v.BasePath, p), 0)
+					add(m, v.BasePath, p, 0)
 				}
 			}
 		}
 		return out
 	}
+	tree, _ := parseYAML(f.text).(map[string]any)
+	doc = tree
 	inside, route, routeDepth := false, "", 0
 	for i, l := range strings.Split(f.text, "\n") {
 		m := yamlKey.FindStringSubmatch(strings.TrimRight(l, " \r"))
@@ -55,7 +59,7 @@ func openAPI(f source) (out []Route) {
 		case strings.HasPrefix(key, "/") && (route == "" || depth == routeDepth):
 			route, routeDepth = key, depth
 		case route != "" && depth > routeDepth && depth <= routeDepth+4 && apiVerbs.MatchString(key):
-			add(key, route, i+1)
+			add(key, "", route, i+1)
 		}
 	}
 	return out

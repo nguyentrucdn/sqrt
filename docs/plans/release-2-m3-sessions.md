@@ -22,10 +22,11 @@
 | A7 token | A's JWT with `alg:none`, with the signature removed, and with the signature changed | CONFIRMED if the app still returns A's private answer |
 | A7 cookie | the session cookie's flags from login | LIKELY if a session cookie lacks HttpOnly, Secure or SameSite |
 | A5 hidden | fields in A's answers shaped like a password hash, private key or long token | LIKELY |
-| C2 browser | a foreign `Origin` with A's credentials; the reply's CORS headers | CONFIRMED if the foreign origin is allowed with credentials |
-| C6 error leak | a stack trace or internal file path in any answer the tests caused | LIKELY |
+| C2 browser | a foreign `Origin`; the reply's CORS headers | CONFIRMED only if a browser would send the login cookie from another site (`SameSite=None` and `Secure`), seen twice. Otherwise at most LIKELY. The first version also confirmed it for tokens, which was wrong |
+| C2 headers | nosniff, frame protection, and HSTS on https, on one HTML page | CONFIRMED and LOW if missing twice, once for each app |
+| C6 error leak | a stack trace in A's normal answer; a stack trace or internal path in the answers that the injection tests cause | LIKELY, once for each route |
 
-**Deferred, with a note in the report:** old session after logout and an expired token (need a password login and a logout path; milestone 5 adds the change tests they sit beside). A6 attempt limits and A8 forged requests change data, so they wait for milestone 5.
+**Not built, and every report says so:** an old session after logout, an expired token, and A8 forged requests. A6 attempt limits came with milestone 5.
 
 ## Interfaces
 
@@ -50,7 +51,7 @@ func LoginDetail(ctx, c, a, l) (headers map[string]string, setCookies []string, 
 
 - These tests live in `internal/attack` beside the injection probes, since both plan requests and judge answers over one sender.
 - A route is tested for these only when A's answer differs from a stranger's. This avoids guessing at "private" for public routes and prevents false bypass findings.
-- Token tests apply only when A's credential is a JWT (three base64url parts). Opaque tokens get a note.
+- Token tests apply only when A's credential is a JWT (three base64url parts). For another login, the report says that they were skipped.
 
 ## Review result
 

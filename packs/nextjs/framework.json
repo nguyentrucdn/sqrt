@@ -32,5 +32,34 @@
   },
   "comments": "c",
   "app_checks": {},
-  "file_checks": {}
+  "file_checks": {},
+  "inputs": {
+    "query": [
+      "\\bsearchParams\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.query\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.query(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.query\\b"
+    ],
+    "json": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.body\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.body(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.body\\b",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*await\\s+(?:req|request)\\.json\\(\\)"
+    ],
+    "form": [
+      "\\bformData\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ],
+    "header": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.headers\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.headers(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.headers\\b",
+      "\\bheaders(?:\\(\\))?\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ],
+    "cookie": [
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.cookies\\??\\.(?P<name>[A-Za-z_$][\\w$]*)(?:[^\\w$(]|$)",
+      "\\b(?:req|request|ctx|ctx\\.request|c\\.req)\\??\\.cookies(?:\\?\\.)?\\[['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]\\]",
+      "\\{(?P<names>[^{}()]*)\\}\\s*(?::[^=\\n]*)?=\\s*(?:await\\s+)?(?:req|request|ctx|ctx\\.request)\\.cookies\\b",
+      "\\bcookies(?:\\(\\))?\\.get\\(\\s*['\\\"`](?P<name>[^'\\\"`]+)['\\\"`]"
+    ]
+  }
 }

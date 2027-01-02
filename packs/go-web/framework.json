@@ -48,5 +48,24 @@
     {
       "pattern": "\\b\\w+\\.Route\\(\\s*[\"`](?P<path>[^\"`]*)[\"`]\\s*,\\s*func\\([^)]*\\)\\s*\\{"
     }
-  ]
+  ],
+  "inputs": {
+    "query": [
+      "\\.Query\\(\\)\\.Get\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]",
+      "\\b(?:q|qs|query|params|values)\\.Get\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]",
+      "\\.(?:Query|DefaultQuery|QueryParam|GetQuery)\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]"
+    ],
+    "any": [
+      "\\.FormValue\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]"
+    ],
+    "form": [
+      "\\.(?:PostFormValue|PostForm|DefaultPostForm)\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]"
+    ],
+    "header": [
+      "\\.(?:Header\\.Get|GetHeader)\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]"
+    ],
+    "cookie": [
+      "\\.Cookie\\(\\s*[\\\"`](?P<name>[^\\\"`]+)[\\\"`]"
+    ]
+  }
 }

@@ -65,6 +65,12 @@ func load() ([]check, error) {
 	return list.Checks, nil
 }
 
+// Total is how many checks there are.
+func Total() int {
+	checks, _ := load() // a test loads them too, so this cannot fail later
+	return len(checks)
+}
+
 // Note says why a check has no result.
 type Note struct {
 	Title  string // of the check; no two checks share one

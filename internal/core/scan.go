@@ -50,7 +50,7 @@ func (s sink) AddFinding(f model.Finding) {
 }
 
 func (s sink) AddCoverage(c model.Coverage) {
-	c.Detail = shortLinks(c.Detail)
+	c.Where, c.Detail = shortLinks(c.Where), shortLinks(c.Detail)
 	s.r.Coverage = append(s.r.Coverage, c)
 }
 

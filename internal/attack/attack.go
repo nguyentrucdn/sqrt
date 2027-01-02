@@ -6,12 +6,14 @@ package attack
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"sqrt/internal/access"
+	"sqrt/internal/guard"
 	"sqrt/internal/model"
 )
 
@@ -22,6 +24,7 @@ type Request struct {
 	Headers map[string]string
 	Body    []byte
 	Kind    string // content type
+	Guess   bool   // the app may not have this address
 	Leaves  string // what a request with changes may leave behind, for the closing note
 }
 
@@ -158,9 +161,50 @@ func setJSON(body []byte, name, value string) []byte {
 // A probe tries one class on one spot. It returns a finding, or nil if it does not apply.
 type probe func(ctx context.Context, send Send, s Spot, cb Callback) *model.Finding
 
+// watch passes requests on. ended says why the run ended, if it did: then the last tests
+// have no result, and the rest are not done.
+func watch(send Send) (watched Send, ended func() string) {
+	why := ""
+	return func(ctx context.Context, r Request) Reply {
+		reply := send(ctx, r)
+		if ctx.Err() != nil {
+			why = interrupted
+		} else if errors.Is(reply.Err, guard.ErrStopped) {
+			why = stopped
+		}
+		return reply
+	}, func() string { return why }
+}
+
+const (
+	interrupted = "the run was interrupted before this was finished"
+	stopped     = "the run was stopped before this was finished"
+)
+
+// Ended is the reason for a route or a group of tests that was not finished, or not even
+// begun, because the user interrupted the run or the sender stopped it.
+func Ended(ctx context.Context) string {
+	if ctx.Err() != nil {
+		return interrupted
+	}
+	return stopped
+}
+
 // Run tries every probe on one spot. notTested names classes skipped here, with a reason.
 func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Finding, notTested map[string]string) {
 	notTested = map[string]string{}
+	if s.Value != "" && s.In.Place != "path" && len(s.Base.Body) == 0 {
+		s.Base = s.set(s.Value) // the path may come without its example
+	}
+	at := model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+	var leaks func() *model.Finding
+	send, leaks = watchErrors(send, s)
+	defer func() {
+		if f := leaks(); f != nil {
+			f.Location = at
+			found = append(found, *f)
+		}
+	}()
 	for _, p := range probes {
 		if ctx.Err() != nil {
 			return found, notTested
@@ -170,7 +214,7 @@ func Run(ctx context.Context, send Send, s Spot, cb Callback) (found []model.Fin
 				notTested[f.ID] = f.Why
 				continue
 			}
-			f.Location = model.Location{File: s.Base.Method + " " + access.WithoutQuery(s.Base.Path)}
+			f.Location = at
 			found = append(found, *f)
 		}
 	}
@@ -198,6 +242,17 @@ func hget(h map[string][]string, key string) string {
 		}
 	}
 	return ""
+}
+
+// hall returns every value of a response header, joined.
+func hall(h map[string][]string, key string) string {
+	var all []string
+	for k, v := range h {
+		if strings.EqualFold(k, key) {
+			all = append(all, v...)
+		}
+	}
+	return strings.Join(all, ", ")
 }
 
 // bodyText returns the answer's body as a string, for matching.

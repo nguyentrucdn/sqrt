@@ -90,7 +90,8 @@ func (a app) setupAI(ctx context.Context, args []string, stdout io.Writer) error
 	var s aiSettings
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var offline bool
+	var offline, withNuclei bool
+	fs.BoolVar(&withNuclei, "nuclei", false, "")
 	fs.BoolVar(&offline, "offline", false, "")
 	fs.StringVar(&service, "ai", "", "")
 	fs.StringVar(&s.Model, "model", "", "")
@@ -101,15 +102,17 @@ func (a app) setupAI(ctx context.Context, args []string, stdout io.Writer) error
 		return usageError(err.Error())
 	}
 	switch {
-	case offline && service == "" && fs.NArg() == 0:
+	case offline && !withNuclei && service == "" && fs.NArg() == 0:
 		fmt.Fprintln(stdout, "Downloading lists of known flaws from osv.dev and cisa.gov (about 320 MB).")
 		if err := a.data.Update(ctx, a.guard, deps.New(nil, a.guard), "https://osv-vulnerabilities.storage.googleapis.com", func(s string) { fmt.Fprintln(stdout, s) }); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "Ready. Scan with --offline, and repeat this every week.")
 		return nil
-	case fs.NArg() > 0 || service == "":
-		return usageError("use: sqrt setup, sqrt setup --offline, or sqrt setup --ai SERVICE")
+	case withNuclei && len(args) == 1:
+		return a.setupNuclei(ctx, stdout)
+	case withNuclei || fs.NArg() > 0 || service == "":
+		return usageError("use: sqrt setup, sqrt setup --offline, sqrt setup --nuclei, or sqrt setup --ai SERVICE")
 	case s.KeyEnv != "" && !envName.MatchString(s.KeyEnv): // it may be the key itself, so it is not repeated
 		return usageError("--key-env takes the name of an environment variable, not the key")
 	case service == "off":
