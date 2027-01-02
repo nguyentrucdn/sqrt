@@ -181,9 +181,13 @@ func newApp(a Address, dial func(context.Context, string, string) (net.Conn, err
 func (c *AppClient) Plain() bool { return c.plain }
 
 // Send makes one request, as soon as the limits allow. path must begin with a single slash.
+// DELETE is always refused.
 func (c *AppClient) Send(ctx context.Context, method, path string, headers map[string]string, body []byte, max int64) (AppReply, error) {
 	if !goodPath(path) {
 		return AppReply{}, fmt.Errorf("%w: %q", ErrBlocked, path)
+	}
+	if strings.EqualFold(method, http.MethodDelete) { // the last line of defence
+		return AppReply{}, fmt.Errorf("%w: nothing is ever deleted", ErrBlocked)
 	}
 	select {
 	case c.slots <- struct{}{}:

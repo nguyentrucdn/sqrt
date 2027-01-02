@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"maps"
-	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -100,21 +97,6 @@ func (t *test) send(ctx context.Context, s *session, method, path, kind string, 
 	return r, nil
 }
 
-var (
-	inputTag = regexp.MustCompile(`(?is)<input\b[^>]*>`)
-	isHidden = regexp.MustCompile(`(?i)\btype\s*=\s*["']?hidden`)
-	nameOf   = regexp.MustCompile(`(?i)\bname\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	valueOf  = regexp.MustCompile(`(?i)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-)
-
-func attribute(re *regexp.Regexp, tag string) string {
-	m := re.FindStringSubmatch(tag)
-	if m == nil {
-		return ""
-	}
-	return html.UnescapeString(m[1] + m[2])
-}
-
 // login returns a session for a test user.
 func (t *test) login(ctx context.Context, who string, a Account, l *access.LoginSteps) (*session, error) {
 	s := &session{who: who, cookies: map[string]string{}}
@@ -137,33 +119,14 @@ func (t *test) login(ctx context.Context, who string, a Account, l *access.Login
 	if l == nil {
 		return nil, fmt.Errorf("to log in with a name and password, add login to %s, or use a token or cookie", access.FileName)
 	}
-	fill := strings.NewReplacer("{user}", a.User, "{password}", a.Password)
-	var body []byte
-	kind := "application/json"
-	if l.Format == "json" {
-		v := map[string]string{}
-		for k, x := range l.Fields {
-			v[k] = fill.Replace(x)
-		}
-		body, _ = json.Marshal(v)
-	} else {
-		kind = "application/x-www-form-urlencoded"
-		v := url.Values{}
-		// Login pages often hold a hidden value that must be sent back.
-		page, err := t.send(ctx, s, "GET", l.Path, "", nil)
-		if err != nil {
+	var page guard.AppReply
+	if l.Format == "form" { // it may hold a hidden value that must be sent back
+		var err error
+		if page, err = t.send(ctx, s, "GET", l.Path, "", nil); err != nil {
 			return nil, err
 		}
-		for _, tag := range inputTag.FindAllString(string(page.Body), 100) {
-			if n := attribute(nameOf, tag); n != "" && isHidden.MatchString(tag) {
-				v.Set(n, attribute(valueOf, tag))
-			}
-		}
-		for k, x := range l.Fields {
-			v.Set(k, fill.Replace(x))
-		}
-		body = []byte(v.Encode())
 	}
+	body, kind := l.Body(page.Body, a.User, a.Password)
 	r, err := t.send(ctx, s, "POST", l.Path, kind, body)
 	if err != nil {
 		return nil, err

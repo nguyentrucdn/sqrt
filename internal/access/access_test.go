@@ -320,13 +320,13 @@ func TestChangeFields(t *testing.T) {
 		// a webhook path that is not a path
 		route(`{"method": "POST", "path": "/a", "who": "public", "webhook": {"path": "http://x/"}}`),
 		// a flow without a name
-		`{"flows": [{"steps": [{"method": "POST", "path": "/a"}], "result": {"path": "/b", "field": "x"}}]}`,
+		`{"flows": [{"steps": [{"method": "POST", "path": "/a"}, {"method": "POST", "path": "/c"}], "result": {"path": "/b", "field": "x"}}]}`,
 		// a flow with no steps
 		`{"flows": [{"name": "f", "steps": [], "result": {"path": "/b", "field": "x"}}]}`,
 		// a flow step that would delete data
-		`{"flows": [{"name": "f", "steps": [{"method": "DELETE", "path": "/a"}], "result": {"path": "/b", "field": "x"}}]}`,
+		`{"flows": [{"name": "f", "steps": [{"method": "POST", "path": "/c"}, {"method": "DELETE", "path": "/a"}], "result": {"path": "/b", "field": "x"}}]}`,
 		// a flow result that cannot be read
-		`{"flows": [{"name": "f", "steps": [{"method": "POST", "path": "/a"}], "result": {"path": "/b"}}]}`,
+		`{"flows": [{"name": "f", "steps": [{"method": "POST", "path": "/a"}, {"method": "POST", "path": "/c"}], "result": {"path": "/b"}}]}`,
 		// an unknown field name is still refused
 		route(`{"method": "POST", "path": "/a", "who": "login", "resalt": {"path": "/b"}}`),
 	} {

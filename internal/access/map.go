@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/url"
 	"os"
 	"regexp"
@@ -53,7 +54,8 @@ type Route struct {
 }
 
 // A Check is how to see whether a change happened: read Path, then look for Field or
-// Text. Allowed is how many changes are permitted before it counts (default 0).
+// Text. Allowed is how many more times Text may appear before it counts (default 0).
+// It does not go with Field.
 type Check struct {
 	Path    string `json:"path"`
 	Field   string `json:"field,omitempty"`
@@ -163,6 +165,16 @@ func (r Route) Concrete() (path string, values map[string]string, ok bool) {
 // ReadInputsExported lists the inputs a read-only run may test.
 func (r Route) ReadInputs() []Input { return r.readInputs() }
 
+// Name is how reports show a route and how --only selects it. It leaves out any query,
+// which may hold private values.
+func (r Route) Name() string { return r.Method + " " + WithoutQuery(r.Path) }
+
+// WithoutQuery cuts a path before its question mark.
+func WithoutQuery(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	return path
+}
+
 // Key identifies a route, whatever its parameters are called.
 func (r Route) Key() string { return r.Method + " " + parameter.ReplaceAllString(r.Path, "{}") }
 
@@ -172,6 +184,45 @@ type LoginSteps struct {
 	Format string            `json:"format"` // json or form
 	Fields map[string]string `json:"fields"` // {user} and {password} are filled in
 	Token  string            `json:"token,omitempty"`
+}
+
+var (
+	inputTag = regexp.MustCompile(`(?is)<input\b[^>]*>`)
+	isHidden = regexp.MustCompile(`(?i)\btype\s*=\s*["']?hidden`)
+	nameOf   = regexp.MustCompile(`(?i)\bname\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+	valueOf  = regexp.MustCompile(`(?i)\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+)
+
+func attribute(re *regexp.Regexp, tag string) string {
+	m := re.FindStringSubmatch(tag)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(m[1] + m[2])
+}
+
+// Body fills in a login request, and returns it with its content type. page is the login
+// page, for a form: it often holds hidden values that must be sent back.
+func (l LoginSteps) Body(page []byte, user, password string) (body []byte, kind string) {
+	fill := strings.NewReplacer("{user}", user, "{password}", password)
+	if l.Format != "form" {
+		v := map[string]string{}
+		for k, x := range l.Fields {
+			v[k] = fill.Replace(x)
+		}
+		body, _ = json.Marshal(v)
+		return body, "application/json"
+	}
+	v := url.Values{}
+	for _, tag := range inputTag.FindAllString(string(page), 100) {
+		if n := attribute(nameOf, tag); n != "" && isHidden.MatchString(tag) {
+			v.Set(n, attribute(valueOf, tag))
+		}
+	}
+	for k, x := range l.Fields {
+		v.Set(k, fill.Replace(x))
+	}
+	return []byte(v.Encode()), "application/x-www-form-urlencoded"
 }
 
 // Map is what the user checks and corrects.
@@ -190,7 +241,10 @@ var help = []string{
 	"Add routes that are missing. Then set confirmed to true, so that proven leaks are reported as CONFIRMED.",
 	"Optional login: {\"path\": \"/login\", \"format\": \"json\", \"fields\": {\"email\": \"{user}\", \"password\": \"{password}\"}, \"token\": \"name of the token in the answer, if any\"}.",
 	"Optional inputs: [{\"name\": \"q\", \"place\": \"query\"}]. place is query, path, header, cookie, form or json. reads_only: true lets a form or JSON body be tested on a route that does not change data.",
-	"For --allow-changes tests, a route may have result: {\"path\": \"/page\", \"field\": \"role\"} to show whether a change took effect, a webhook, and flows: [{\"name\": \"checkout\", \"steps\": [...], \"result\": {...}}].",
+	"For sqrt test --allow-changes, set result on a route: {\"path\": \"/page\", \"field\": \"role\"}, or text instead of field. It names a page of user A that shows whether the change happened. The changes stay, so use a test database.",
+	"Extra fields: give the route a body and a result whose field is role, isAdmin, is_admin or admin. sqrt adds that field to the body, and user A may gain those rights.",
+	"Forged webhooks: set webhook: {\"path\": \"/hook\", \"body\": {}, \"signature_header\": \"X-Signature\"} and result on a route.",
+	"Skipped steps: flows: [{\"name\": \"checkout\", \"steps\": [{\"method\": \"POST\", \"path\": \"/cart\"}, {\"method\": \"POST\", \"path\": \"/pay\"}], \"result\": {...}}]. List at least two steps. sqrt sends only the last one. The flow must start from a clean state: none of its steps done yet for user A, so reset the test data before each run.",
 	"Never write passwords or tokens in this file.",
 }
 
@@ -206,6 +260,23 @@ func checkPath(p string) error {
 	}
 	return nil
 }
+
+// checkRealPath is checkPath for a path that is sent as it is written.
+func checkRealPath(p string) error {
+	if err := checkPath(p); err != nil {
+		return err
+	}
+	if parameter.MatchString(p) {
+		return fmt.Errorf("%q must be a real path, without {names}", p)
+	}
+	return nil
+}
+
+var (
+	headerName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+	// These steer the connection or the body, and never carry a signature.
+	reserved = regexp.MustCompile(`(?i)^(host|connection|content-length|content-type|transfer-encoding)$`)
+)
 
 // Check finds mistakes in a map.
 func (m Map) Check() error {
@@ -251,8 +322,11 @@ func (m Map) Check() error {
 			}
 		}
 		if r.Webhook != nil {
-			if err := checkPath(r.Webhook.Path); err != nil {
+			if err := checkRealPath(r.Webhook.Path); err != nil {
 				return fmt.Errorf("%s: webhook %w", where, err)
+			}
+			if h := r.Webhook.SignatureHeader; h != "" && (!headerName.MatchString(h) || reserved.MatchString(h)) {
+				return fmt.Errorf("%s: webhook signature_header must be the name of an ordinary header, such as X-Signature", where)
 			}
 		}
 	}
@@ -260,8 +334,8 @@ func (m Map) Check() error {
 		if f.Name == "" {
 			return errors.New("a flow needs a name")
 		}
-		if len(f.Steps) == 0 {
-			return fmt.Errorf("flow %q: needs at least one step", f.Name)
+		if len(f.Steps) < 2 {
+			return fmt.Errorf("flow %q: needs at least two steps, so that one can be skipped", f.Name)
 		}
 		for _, s := range f.Steps {
 			if !method.MatchString(s.Method) {
@@ -270,7 +344,7 @@ func (m Map) Check() error {
 			if s.Method == "DELETE" {
 				return fmt.Errorf("flow %q: DELETE is never sent", f.Name)
 			}
-			if err := checkPath(s.Path); err != nil {
+			if err := checkRealPath(s.Path); err != nil {
 				return fmt.Errorf("flow %q: %w", f.Name, err)
 			}
 		}
@@ -283,7 +357,7 @@ func (m Map) Check() error {
 
 // checkResult rejects a Check that cannot be read or that names nothing to look for.
 func checkResult(c Check, where string) error {
-	if err := checkPath(c.Path); err != nil {
+	if err := checkRealPath(c.Path); err != nil {
 		return fmt.Errorf("%s: result %w", where, err)
 	}
 	if c.Field == "" && c.Text == "" {
@@ -291,6 +365,9 @@ func checkResult(c Check, where string) error {
 	}
 	if c.Allowed < 0 {
 		return fmt.Errorf("%s: result allowed cannot be negative", where)
+	}
+	if c.Field != "" && c.Allowed != 0 {
+		return fmt.Errorf("%s: result allowed counts how often a text appears, so use it with text, not with field", where)
 	}
 	return nil
 }
