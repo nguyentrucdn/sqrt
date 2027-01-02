@@ -59,6 +59,8 @@ func saveSettings(file string, v any) error {
 // changesWarning is the second question, asked for every run with --allow-changes.
 const changesWarning = `With --allow-changes, sqrt also sends requests that CHANGE data on this app:
   - changes stay, because sqrt does not undo them
+  - the last step of each flow in the map is really sent, such as a payment or an order
+  - each write with a body and a result is sent twice: as it is, then with an extra field
   - user A may gain extra rights, such as an admin role
   - forged webhooks are sent, and the app may act on them
   - user B may be locked out, after up to 6 wrong passwords

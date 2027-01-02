@@ -58,6 +58,7 @@ type AppReply struct {
 	Status  int
 	Headers http.Header
 	Body    []byte
+	Tried   bool // the request went out, even if no answer came
 }
 
 // Local tests an app on this computer.
@@ -213,6 +214,7 @@ func (c *AppClient) Send(ctx context.Context, method, path string, headers map[s
 	}
 	start := time.Now()
 	r, err := c.do(ctx, method, path, headers, body, max)
+	r.Tried = true
 	if ctx.Err() != nil { // says nothing about the app
 		return r, err
 	}

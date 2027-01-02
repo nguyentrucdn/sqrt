@@ -98,6 +98,7 @@ type attackTest struct {
 }
 
 func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, out model.Sink) error {
+	var left []string         // what the requests with changes may leave behind
 	sent := map[string]bool{} // so that a skipped step is one that sqrt did not do itself
 	sender := func(withAuth bool) attack.Send {
 		return func(ctx context.Context, r attack.Request) attack.Reply {
@@ -118,6 +119,9 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 			took := time.Since(start)
 			path := access.WithoutQuery(r.Path)
 			sent[r.Method+" "+path] = true
+			if r.Leaves != "" && reply.Tried && !slices.Contains(left, r.Leaves) {
+				left = append(left, r.Leaves)
+			}
 			c.log(fmt.Sprintf("%-5s %s: %d", r.Method, path, reply.Status))
 			return attack.Reply{Status: reply.Status, Headers: map[string][]string(reply.Headers), Body: reply.Body, Took: took, Err: err}
 		}
@@ -220,20 +224,15 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 	ch := attack.Changes{Routes: c.m.Routes, Flows: c.m.Flows, AuthA: c.headers, Login: c.m.Login, UserA: c.userA, UserB: c.userB, Only: c.only, Sent: sent}
 	switch {
 	case c.changes:
-		wrote := false
-		send := sender(false)
-		found, not, n := attack.RunChanges(ctx, func(ctx context.Context, r attack.Request) attack.Reply {
-			wrote = wrote || r.Method != "GET"
-			return send(ctx, r)
-		}, ch)
+		found, not, n := attack.RunChanges(ctx, sender(false), ch)
 		changesDone = n
 		for _, f := range found {
 			out.AddFinding(f)
 		}
 		notDone("not tested (changes)", not)
-		if wrote {
+		if len(left) > 0 {
 			out.AddCoverage(model.Coverage{Part: "data may be changed", Status: model.Completed,
-				Detail: "sqrt does not undo anything, so changes stay: user A may have extra rights, forged webhooks may have been processed, and user B may be locked out. Reset the test data"})
+				Detail: "sqrt does not undo anything, so changes stay: " + strings.Join(left, "; ") + ". Reset the test data"})
 		}
 	case c.only == "" || ch.Selected():
 		out.AddCoverage(model.Coverage{Part: "not tested", Status: model.Skipped,
@@ -255,6 +254,9 @@ func (c attackTest) Run(ctx context.Context, _ *model.Snapshot, _ model.Mode, ou
 	if tested == 0 && changesDone == 0 {
 		status = model.Failed
 		detail = "no input could be tested. Add routes and inputs to " + access.FileName
+		if c.changes {
+			detail = "no test reached a verdict. The reasons are listed as not tested"
+		}
 	}
 	out.AddCoverage(model.Coverage{Part: "injection tests", Status: status, Required: true, Detail: detail})
 	return nil
