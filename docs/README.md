@@ -5,7 +5,7 @@ An open-source security scanner for two jobs: **scan your own app**, and **check
 | Read this | To learn |
 |---|---|
 | [design/release-1.md](design/release-1.md) | What release 1 does and how it behaves (approved) |
-| [design/release-2-live-tests.md](design/release-2-live-tests.md) | Release 2, part 1: attack tests on a running app (draft) |
+| [design/release-2-live-tests.md](design/release-2-live-tests.md) | Release 2, part 1: attack tests on a running app (approved) |
 | [design/architecture.md](design/architecture.md) | How the parts fit together and how to extend them |
 | [roadmap.md](roadmap.md) | Every exploit class and the release that covers it |
 | [accuracy.md](accuracy.md) | What the checks find, miss and get wrong, as measured |

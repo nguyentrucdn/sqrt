@@ -1,6 +1,6 @@
 # Release 2, part 1: attack tests on a running app
 
-Date: 2027-01-02. Status: **draft, waiting for approval.**
+Date: 2027-01-02. Status: **approved 2027-01-02.**
 
 Release 2 has three parts, each with its own design: **(1) attack tests on a running app**, (2) Docker images, (3) a sealed sandbox for unknown apps. This covers part 1 only.
 
