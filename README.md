@@ -17,7 +17,7 @@ go build -o bin/sqrt ./cmd/sqrt
 Or download a built copy from the [releases page](https://github.com/nguyentrucdn/sqrt/releases). Choose `darwin_arm64` for a Mac with Apple silicon, `darwin_amd64` for an Intel Mac, or the matching `linux` file. Before you unpack it, check that GitHub built it from this repository:
 
 ```
-gh attestation verify sqrt_0.1.0_darwin_arm64.tar.gz --repo nguyentrucdn/sqrt
+gh attestation verify sqrt_0.2.0_darwin_arm64.tar.gz --repo nguyentrucdn/sqrt
 ```
 
 Then run `./sqrt` from the unpacked folder wherever this page says `./bin/sqrt`.
@@ -141,7 +141,7 @@ There is no usage tracking, and no code is sent anywhere unless you set up AI re
 
 ## Check a release file
 
-There is no release yet. When there is one, each file comes with a checksum and a signed record of how GitHub built it:
+Each release file comes with a checksum and a signed record of how GitHub built it:
 
 ```
 shasum -a 256 --ignore-missing -c checksums.txt
